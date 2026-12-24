@@ -392,7 +392,11 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     await openSettings(tester, prefs);
     final toggle = find.text('AMOLED Dark');
-    await tester.ensureVisible(toggle);
+    await tester.scrollUntilVisible(
+      toggle,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
     final switchItem = find
         .ancestor(of: toggle, matching: find.byType(SettingsSwitchItem))
@@ -514,7 +518,14 @@ void main() {
           .alwaysAdaptiveBlur,
       isTrue,
     );
-    await tester.tap(find.text('Full Liquid Glass'));
+    final liquidGlass = find.text('Full Liquid Glass');
+    await tester.scrollUntilVisible(
+      liquidGlass,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(liquidGlass);
     await tester.pumpAndSettle();
     expect(
       tester
@@ -985,7 +996,7 @@ void main() {
           );
         }
       }
-      if (style == AppThemeStyle.material) {
+      if (style != AppThemeStyle.mornye) {
         // App Language comes first; type and motion wait in their part.
         expect(await left('App Language'), styleRow);
         expect(find.text('Use system font'), findsNothing);
@@ -1035,7 +1046,7 @@ void main() {
           tester.element(page),
         ).textTheme.bodyLarge!.fontFamily;
         final setting = find.text('Use system font');
-        if (style == AppThemeStyle.material) await openTextAndMotion(tester);
+        if (style != AppThemeStyle.mornye) await openTextAndMotion(tester);
         await tester.scrollUntilVisible(
           setting,
           200,
@@ -1064,7 +1075,7 @@ void main() {
           Theme.of(tester.element(page)).textTheme.bodyLarge!.fontFamily,
           systemFamily,
         );
-        if (style == AppThemeStyle.material) await openTextAndMotion(tester);
+        if (style != AppThemeStyle.mornye) await openTextAndMotion(tester);
         await tester.scrollUntilVisible(
           setting,
           200,

@@ -10,7 +10,9 @@ import 'package:mornye/widgets/app_snack_bar.dart';
 import 'package:mornye/widgets/tv_navigation.dart';
 import 'package:mornye/theme/app_tokens.dart';
 import 'package:mornye/theme/cover_palette.dart';
+import 'package:mornye/theme/mochy_theme.dart';
 import 'package:mornye/theme/mornye_theme.dart';
+import 'package:mornye/widgets/mochy_chrome.dart';
 import 'package:mornye/widgets/app_switch.dart';
 import 'package:mornye/widgets/app_checkbox.dart';
 import 'package:mornye/widgets/app_content_card.dart';
@@ -224,6 +226,7 @@ part 'home_tab_explore.dart';
 part 'home_tab_recent.dart';
 part 'home_tab_import.dart';
 part 'home_tab_intro.dart';
+part 'home_tab_mochy.dart';
 part 'home_tab_pins.dart';
 part 'home_tab_quick.dart';
 part 'home_tab_search_desktop.dart';
@@ -1210,6 +1213,10 @@ class _HomeTabState extends ConsumerState<HomeTab>
           ref.read(trackProvider.notifier).setShowingRecentAccess(false);
         }
       });
+    }
+
+    if (_showsHome && context.isMochy) {
+      return _MochyHomeView(scrollController: _homeScrollController);
     }
 
     return GestureDetector(

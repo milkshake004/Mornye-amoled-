@@ -17,6 +17,7 @@ import 'package:mornye/l10n/l10n.dart';
 import 'package:mornye/widgets/app_icon.dart';
 import 'package:mornye/widgets/app_icon_button.dart';
 import 'package:mornye/widgets/app_loading_indicator.dart';
+import 'package:mornye/providers/library_collections_provider.dart';
 import 'package:mornye/providers/music_player_provider.dart';
 import 'package:mornye/providers/settings_provider.dart';
 import 'package:mornye/providers/player_motion_artwork_provider.dart';
@@ -28,8 +29,10 @@ import 'package:mornye/theme/app_motion.dart';
 import 'package:mornye/theme/app_tokens.dart';
 import 'package:mornye/theme/cover_palette.dart';
 import 'package:mornye/theme/material_expressive.dart';
+import 'package:mornye/theme/mochy_theme.dart';
 import 'package:mornye/theme/mornye_theme.dart';
 import 'package:mornye/theme/player_artwork_theme.dart';
+import 'package:mornye/widgets/mochy_chrome.dart';
 import 'package:mornye/screens/now_playing_screen.dart';
 import 'package:mornye/services/link/features/link_phone_client.dart';
 import 'package:mornye/utils/desktop_platform.dart';
@@ -1254,7 +1257,8 @@ class _MiniPlayerBodyState extends ConsumerState<_MiniPlayerBody>
     final controller = ref.read(musicPlayerControllerProvider);
     final colorScheme = Theme.of(context).colorScheme;
     final mornye = context.isMornye;
-    final expressive = materialExpressiveEnabled(context);
+    final mochy = context.isMochy;
+    final expressive = !mochy && materialExpressiveEnabled(context);
     // Talk skips back where a song has Next, as after a lapse of attention.
     final kind = mediaKindOf(mediaItem);
     final skipBack = kind.isSpoken ? watchSkipSeconds(ref).back : null;
@@ -1285,13 +1289,15 @@ class _MiniPlayerBodyState extends ConsumerState<_MiniPlayerBody>
         borderRadius: BorderRadius.circular(
           mornye
               ? 6
+              : mochy && floating
+              ? 12
               : floating
               ? _floatingCoverRadius
               : 12,
         ),
         child: SizedBox(
-          width: context.tokens.coverMini,
-          height: context.tokens.coverMini,
+          width: mochy && floating ? 48 : context.tokens.coverMini,
+          height: mochy && floating ? 48 : context.tokens.coverMini,
           // A closing Mornye player lands its own cover here, a drag
           // up lifts one off and a Home card hands one down; two would show.
           child: ListenableBuilder(
@@ -1360,7 +1366,78 @@ class _MiniPlayerBodyState extends ConsumerState<_MiniPlayerBody>
                   );
                 }
               : null,
-          child: floating
+          child: mochy && floating
+              ? SizedBox(
+                  height: MochyTheme.miniPlayerHeight,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 0, 8, 0),
+                    child: Row(
+                      children: [
+                        nudged,
+                        const SizedBox(width: 12),
+                        Expanded(child: titles),
+                        const SizedBox(width: 4),
+                        Row(
+                          textDirection: TextDirection.ltr,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (kind.isSong)
+                              _MochyMiniFavoriteButton(mediaItem: mediaItem),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.all(6),
+                              constraints: const BoxConstraints(
+                                minWidth: 38,
+                                minHeight: 38,
+                              ),
+                              color: MochyTheme.primaryText,
+                              tooltip: isPlaying
+                                  ? context.l10n.actionPause
+                                  : context.l10n.tooltipPlay,
+                              icon: isLoading
+                                  ? const AppLoadingIndicator(
+                                      size: 20,
+                                      strokeWidth: 2.5,
+                                    )
+                                  : Icon(
+                                      isPlaying
+                                          ? Icons.pause_rounded
+                                          : Icons.play_arrow_rounded,
+                                      size: 28,
+                                      color: MochyTheme.primaryText,
+                                    ),
+                              onPressed: isLoading
+                                  ? null
+                                  : () => controller.togglePlayPause(isPlaying),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.all(6),
+                              constraints: const BoxConstraints(
+                                minWidth: 38,
+                                minHeight: 38,
+                              ),
+                              color: MochyTheme.primaryText,
+                              tooltip: nextTooltip,
+                              icon: skipBack != null
+                                  ? SkipSecondsIcon(
+                                      seconds: skipBack,
+                                      forward: false,
+                                    )
+                                  : const Icon(
+                                      Icons.fast_forward_rounded,
+                                      size: 27,
+                                      color: MochyTheme.primaryText,
+                                    ),
+                              onPressed: onNext,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : floating
               ? Stack(
                   children: [
                     _floatingRow(
@@ -1633,9 +1710,9 @@ class _MiniPlayerBodyState extends ConsumerState<_MiniPlayerBody>
                     },
                     child: Padding(
                       padding: EdgeInsets.fromLTRB(
-                        FloatingChrome.sideMargin,
+                        mochy ? MochyTheme.barMargin : FloatingChrome.sideMargin,
                         0,
-                        FloatingChrome.sideMargin,
+                        mochy ? MochyTheme.barMargin : FloatingChrome.sideMargin,
                         widget.bottomPadding,
                       ),
                       // The card gives under a held press. A tap opens the
@@ -1644,6 +1721,16 @@ class _MiniPlayerBodyState extends ConsumerState<_MiniPlayerBody>
                         tapBounce: false,
                         builder: (context, onHighlightChanged) {
                           _pressCard = onHighlightChanged;
+                          if (mochy) {
+                            return MochyGlassPill(
+                              key: const ValueKey('mochy-mini-player'),
+                              borderRadius: BorderRadius.circular(
+                                MochyTheme.miniPlayerRadius,
+                              ),
+                              blur: true,
+                              child: swipeable,
+                            );
+                          }
                           // Holiday snow settles on the card's top edge.
                           return SnowLedge(
                             radius: _floatingRadius,
@@ -1669,6 +1756,46 @@ class _MiniPlayerBodyState extends ConsumerState<_MiniPlayerBody>
                   )
                 : swipeable,
           );
+  }
+}
+
+class _MochyMiniFavoriteButton extends ConsumerWidget {
+  const _MochyMiniFavoriteButton({required this.mediaItem});
+
+  final MediaItem mediaItem;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final track = ref.watch(playerCollectionTrackProvider(mediaItem)).value;
+    final loved = track != null &&
+        ref.watch(libraryCollectionsProvider.select((s) => s.isLoved(track)));
+    return IconButton(
+      key: const ValueKey('mochy-mini-favorite'),
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.all(6),
+      constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+      tooltip: loved
+          ? context.l10n.trackOptionRemoveFromLoved
+          : context.l10n.trackOptionAddToLoved,
+      icon: Icon(
+        loved ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+        size: 22,
+        color: MochyTheme.primaryText,
+      ),
+      onPressed: () async {
+        try {
+          final resolved =
+              track ??
+              await ref.read(playerCollectionTrackProvider(mediaItem).future);
+          if (resolved == null) return;
+          await ref
+              .read(libraryCollectionsProvider.notifier)
+              .toggleLoved(resolved);
+        } catch (_) {
+          // Silently ignore tracks that cannot be resolved into the library.
+        }
+      },
+    );
   }
 }
 

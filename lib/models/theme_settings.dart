@@ -42,7 +42,7 @@ double normalizeMornyeGlassClarity(num? value) =>
     ? value.toDouble().clamp(0.0, 1.0)
     : kDefaultMornyeGlassClarity;
 
-enum AppThemeStyle { material, mornye }
+enum AppThemeStyle { material, mornye, mochy }
 
 enum MornyeAccent { red, orange, green, teal, blue, purple, pink }
 

@@ -67,6 +67,8 @@ import 'package:mornye/widgets/mornye_bottom_bar.dart';
 import 'package:mornye/widgets/app_icon.dart';
 import 'package:mornye/widgets/app_loading_indicator.dart';
 import 'package:mornye/widgets/app_sliver_header.dart';
+import 'package:mornye/theme/mochy_theme.dart';
+import 'package:mornye/widgets/mochy_chrome.dart';
 import 'package:mornye/widgets/mornye_chrome.dart';
 import 'package:mornye/widgets/mornye_page_sheet.dart';
 import 'package:mornye/theme/app_motion.dart';
@@ -1811,6 +1813,34 @@ class _MainShellState extends ConsumerState<MainShell>
                               ),
                             ),
                           ),
+                  ),
+                ),
+              ),
+            );
+          }
+          if (context.isMochy) {
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: const SystemUiOverlayStyle(
+                statusBarColor: Colors.transparent,
+                statusBarIconBrightness: Brightness.light,
+                statusBarBrightness: Brightness.dark,
+                systemNavigationBarColor: Colors.transparent,
+                systemNavigationBarDividerColor: Colors.transparent,
+                systemNavigationBarIconBrightness: Brightness.light,
+                systemNavigationBarContrastEnforced: false,
+              ),
+              child: MochyFloatingChrome(
+                showBar: !useNavigationRail,
+                miniPlayer: MiniPlayer(
+                  floating: true,
+                  bottomPadding: useNavigationRail ? 0 : MochyTheme.barGap,
+                ),
+                navigationBar: _withSelection(
+                  (index) => MochyNavigationBar(
+                    destinations: destinations,
+                    selectedIndex: index.clamp(0, maxIndex),
+                    onDestinationSelected: _onNavTap,
+                    blur: true,
                   ),
                 ),
               ),
