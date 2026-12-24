@@ -29,6 +29,7 @@ import 'package:mornye/widgets/app_icon_button.dart';
 import 'package:mornye/widgets/app_slider.dart';
 import 'package:mornye/widgets/lyrics_options_button.dart';
 import 'package:mornye/widgets/lyrics_size_setting.dart';
+import 'package:mornye/widgets/lyrics_visual_settings.dart';
 import 'package:mornye/widgets/settings_category_row.dart';
 import 'package:mornye/widgets/settings_previews_lyrics.dart';
 import 'package:mornye/widgets/settings_reveal_group.dart';
@@ -159,6 +160,7 @@ class _LyricsSettingsPageState extends ConsumerState<LyricsSettingsPage> {
         // How the built-in player shows lyrics; another app has its
         // own lyrics view.
         if (settings.usesBuiltInPlayer) ...[
+          const LyricsVisualSettings(),
           SettingsSearchTarget(
             label: context.l10n.lyricsTextSize,
             child: const LyricsSizeSetting(),
@@ -325,6 +327,7 @@ class _LyricsSettingsPageState extends ConsumerState<LyricsSettingsPage> {
       SliverToBoxAdapter(
         child: SettingsRevealGroup(
           children: [
+            const LyricsVisualSettings(),
             LyricsViewPreview(
               scale: ref.watch(
                 themeProvider.select((theme) => theme.lyricsTextScale),

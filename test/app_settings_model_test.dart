@@ -5,6 +5,52 @@ import 'package:mornye/models/theme_settings.dart';
 import 'package:mornye/utils/artist_utils.dart';
 
 void main() {
+  test('lyrics visual preferences default safely and round-trip', () {
+    final defaults = AppSettings.fromJson({});
+    expect(defaults.lyricsLayoutStyle, 'default');
+    expect(defaults.lyricsWordAnimationStyle, 'default');
+    expect(defaults.lyricsFontFamily, 'system');
+    expect(defaults.lyricsFontWeight, 700);
+    expect(defaults.lyricsCustomFontId, isEmpty);
+    expect(defaults.lyricsGlowLevel, 'off');
+    expect(defaults.lyricsGlowColor, 'white');
+
+    final selected = defaults.copyWith(
+      lyricsLayoutStyle: 'centered',
+      lyricsWordAnimationStyle: 'spring_pop',
+      lyricsFontFamily: 'JetBrains Mono',
+      lyricsFontWeight: 600,
+      lyricsCustomFontId: 'font-digest',
+      lyricsCustomFontName: 'Imported.otf',
+      lyricsGlowLevel: 'strong',
+      lyricsGlowColor: 'accent',
+    );
+    final restored = AppSettings.fromJson(selected.toJson());
+    expect(restored.lyricsLayoutStyle, 'centered');
+    expect(restored.lyricsWordAnimationStyle, 'spring_pop');
+    expect(restored.lyricsFontFamily, 'JetBrains Mono');
+    expect(restored.lyricsFontWeight, 600);
+    expect(restored.lyricsCustomFontId, 'font-digest');
+    expect(restored.lyricsCustomFontName, 'Imported.otf');
+    expect(restored.lyricsGlowLevel, 'strong');
+    expect(restored.lyricsGlowColor, 'accent');
+
+    final invalid = AppSettings.fromJson({
+      'lyricsLayoutStyle': 'unknown',
+      'lyricsWordAnimationStyle': 'unknown',
+      'lyricsFontFamily': 'unknown',
+      'lyricsFontWeight': 650,
+      'lyricsGlowLevel': 'unknown',
+      'lyricsGlowColor': 'unknown',
+    });
+    expect(invalid.lyricsLayoutStyle, 'default');
+    expect(invalid.lyricsWordAnimationStyle, 'default');
+    expect(invalid.lyricsFontFamily, 'system');
+    expect(invalid.lyricsFontWeight, 700);
+    expect(invalid.lyricsGlowLevel, 'off');
+    expect(invalid.lyricsGlowColor, 'white');
+  });
+
   test('lock screen lyrics default to the original and restore by name', () {
     const original = LockScreenLyricsPreference.original;
     expect(const AppSettings().lockScreenLyricsPreference, original);

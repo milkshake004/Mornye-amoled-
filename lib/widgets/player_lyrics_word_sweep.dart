@@ -389,7 +389,6 @@ class _WordHighlightedLyricLineState
           text,
           words,
           style,
-          lift: false,
           textDirection: direction,
           textAlign: _supplementTextAlign(
             widget.textAlign,
@@ -401,6 +400,7 @@ class _WordHighlightedLyricLineState
       visibility: widget.supplementVisibility,
       pronunciationLayout: widget.pronunciationLayout,
       textAlign: widget.textAlign,
+      active: true,
     );
   }
 
@@ -412,11 +412,20 @@ class _WordHighlightedLyricLineState
     TextDirection? textDirection,
     TextAlign? textAlign,
   }) {
+    final options = LyricsVisualOptions.of(context);
     final highlightedColor = widget.colorScheme.onSurface;
     final mornye = context.isMornye;
-    final pendingColor = mornye
+    final pendingColor = options.wordAnimationStyle == 'focus_sharpen'
+        ? _mornyeLyricInk(widget.colorScheme).withValues(alpha: 0.24)
+        : options.layoutStyle == 'minimal'
+        ? widget.colorScheme.onSurfaceVariant.withValues(alpha: 0.4)
+        : mornye
         ? _mornyeLyricInk(widget.colorScheme).withValues(alpha: 0.4)
         : widget.colorScheme.onSurfaceVariant.withValues(alpha: 0.6);
+    final glowColor = options.glowColor == 'accent'
+        ? widget.colorScheme.primary
+        : widget.colorScheme.onSurface;
+    final size = style.fontSize ?? 24;
     return _SweepingTimedLyricText(
       segments: [for (final word in words) word.text],
       starts: [for (final word in words) word.time],
@@ -439,9 +448,22 @@ class _WordHighlightedLyricLineState
       // blur of the lines around the current one).
       liftEnabled:
           lift &&
+          (options.wordAnimationStyle == 'default' ||
+              options.wordAnimationStyle == 'fluid_sweep' ||
+              options.wordAnimationStyle == 'float_lift') &&
           !MediaQuery.disableAnimationsOf(context) &&
           !ref.watch(lowEndDeviceProvider),
-      glowEnabled: mornye && ref.watch(mornyeLiquidGlassProvider),
+      glowEnabled:
+          (mornye && ref.watch(mornyeLiquidGlassProvider)) ||
+          options.glowIntensity > 0 ||
+          options.wordAnimationStyle == 'soft_bloom',
+      animationStyle: options.wordAnimationStyle,
+      glowColor: glowColor,
+      glowOpacity: options.glowIntensity,
+      sweepAccentColor: widget.colorScheme.primary,
+      glowSigma: options.glowIntensity > 0
+          ? size * (0.12 + options.glowIntensity * 0.24)
+          : null,
       maxLines: widget.maxLines,
     );
   }
@@ -466,6 +488,11 @@ class _SweepingTimedLyricText extends StatefulWidget {
 
   /// Glows behind held words while [liftEnabled].
   final bool glowEnabled;
+  final String animationStyle;
+  final Color glowColor;
+  final double glowOpacity;
+  final Color sweepAccentColor;
+  final double? glowSigma;
   final int? maxLines;
 
   const _SweepingTimedLyricText({
@@ -482,6 +509,11 @@ class _SweepingTimedLyricText extends StatefulWidget {
     required this.semanticsLabel,
     required this.liftEnabled,
     required this.glowEnabled,
+    required this.animationStyle,
+    required this.glowColor,
+    required this.glowOpacity,
+    required this.sweepAccentColor,
+    required this.glowSigma,
     this.maxLines,
   });
 
@@ -673,9 +705,14 @@ class _SweepingTimedLyricTextState extends State<_SweepingTimedLyricText> {
                     ? (textScaler.scale(widget.style.fontSize ?? 24) * 0.05)
                           .clamp(0.0, 2.0)
                     : 0,
-                glowSigma: widget.liftEnabled && widget.glowEnabled
-                    ? textScaler.scale(widget.style.fontSize ?? 24) * 0.2
+                glowSigma: widget.glowEnabled
+                    ? widget.glowSigma ??
+                          textScaler.scale(widget.style.fontSize ?? 24) * 0.2
                     : 0,
+                animationStyle: widget.animationStyle,
+                glowColor: widget.glowColor,
+                glowOpacity: widget.glowOpacity,
+                sweepAccentColor: widget.sweepAccentColor,
               ),
             ),
           ),
@@ -697,6 +734,10 @@ class _TimedLyricSweepPainter extends CustomPainter {
 
   /// Blur radius of the glow behind held words; 0 disables it.
   final double glowSigma;
+  final String animationStyle;
+  final Color glowColor;
+  final double glowOpacity;
+  final Color sweepAccentColor;
   late final ImageFilter? _glowFilter = glowSigma > 0
       ? ImageFilter.blur(sigmaX: glowSigma, sigmaY: glowSigma)
       : null;
@@ -712,6 +753,10 @@ class _TimedLyricSweepPainter extends CustomPainter {
     required this.highlightedPainter,
     required this.highlightLift,
     required this.glowSigma,
+    required this.animationStyle,
+    required this.glowColor,
+    required this.glowOpacity,
+    required this.sweepAccentColor,
   }) : super(repaint: repaint);
 
   static final Paint _layerPaint = Paint();
@@ -721,7 +766,8 @@ class _TimedLyricSweepPainter extends CustomPainter {
     final pendingPaths = <double, Path>{};
     final completedPaths = <double, Path>{};
     final partialBoxes = <(Rect, double, double, double, bool)>[];
-    final glows = <(Path, double, double)>[];
+    final fluidBoxes = <(Rect, double, bool)>[];
+    final glows = <(Path, double, double, Color)>[];
     final position = currentPosition();
     var hasLift = false;
     for (var index = 0; index < segmentBoxes.length; index++) {
@@ -780,6 +826,9 @@ class _TimedLyricSweepPainter extends CustomPainter {
         final rtl =
             boxIndex < directions.length &&
             directions[boxIndex] == TextDirection.rtl;
+        if (animationStyle == 'fluid_sweep' && value > 0) {
+          fluidBoxes.add((box, value, rtl));
+        }
         if (highlightLift > 0) {
           pendingPaths.putIfAbsent(lift, Path.new).addRect(box);
         }
@@ -817,7 +866,17 @@ class _TimedLyricSweepPainter extends CustomPainter {
         }
         consumed += box.width;
       }
-      if (glowPath != null) glows.add((glowPath, lift, glow));
+      if (glowPath != null) {
+        final effectGlow = glowOpacity > 0
+            ? glowOpacity
+            : animationStyle == 'soft_bloom'
+            ? 0.3
+            : 0.55;
+        final color = glowOpacity > 0 || animationStyle == 'soft_bloom'
+            ? glowColor
+            : Colors.black;
+        glows.add((glowPath, lift, glow * effectGlow, color));
+      }
     }
 
     // Move both colors together, so a raised highlight never leaves a dim
@@ -834,14 +893,14 @@ class _TimedLyricSweepPainter extends CustomPainter {
     // held word glows, so the extra layer stays cheap.
     final glowFilter = _glowFilter;
     if (glowFilter != null) {
-      for (final (clip, lift, glow) in glows) {
+      for (final (clip, lift, glow, color) in glows) {
         final bounds = clip.getBounds().inflate(glowSigma * 3);
         canvas.save();
         canvas.translate(0, -lift);
         canvas.saveLayer(
           bounds,
           Paint()
-            ..color = Color.fromRGBO(0, 0, 0, 0.55 * glow)
+            ..color = color.withValues(alpha: glow)
             ..imageFilter = glowFilter,
         );
         canvas.clipPath(clip, doAntiAlias: false);
@@ -919,6 +978,78 @@ class _TimedLyricSweepPainter extends CustomPainter {
       canvas.restore();
       canvas.restore();
     }
+
+    for (final (box, progress, rtl) in fluidBoxes) {
+      final revealWidth = box.width * progress;
+      final reveal = rtl
+          ? Rect.fromLTRB(
+              box.right - revealWidth,
+              box.top,
+              box.right,
+              box.bottom,
+            )
+          : Rect.fromLTRB(
+              box.left,
+              box.top,
+              box.left + revealWidth,
+              box.bottom,
+            );
+      if (reveal.width <= 0) continue;
+      canvas.save();
+      canvas.clipRect(reveal);
+      canvas.saveLayer(box, Paint());
+      highlightedPainter.paint(canvas, Offset.zero);
+      canvas.drawRect(
+        box,
+        Paint()
+          ..blendMode = BlendMode.srcIn
+          ..shader = LinearGradient(
+            begin: rtl ? Alignment.centerRight : Alignment.centerLeft,
+            end: rtl ? Alignment.centerLeft : Alignment.centerRight,
+            colors: [
+              highlightedPainter.text?.style?.color ?? Colors.white,
+              sweepAccentColor,
+              highlightedPainter.text?.style?.color ?? Colors.white,
+            ],
+            stops: [0, progress, 1],
+          ).createShader(box),
+      );
+      canvas.restore();
+      canvas.restore();
+    }
+
+    if (animationStyle == 'spring_pop' || animationStyle == 'float_lift') {
+      for (var index = 0; index < segmentBoxes.length; index++) {
+        if (index >= starts.length || index >= ends.length) continue;
+        final progress = syncedLyricSegmentProgress(
+          position: position,
+          start: starts[index],
+          end: ends[index],
+        );
+        if (progress <= 0 || progress >= 1) continue;
+        final path = Path();
+        for (final box in segmentBoxes[index]) {
+          if (box.width > 0) path.addRect(box);
+        }
+        if (path.isEmpty) continue;
+        final bounds = path.getBounds();
+        final settled = Curves.easeOutCubic.transform(1 - progress);
+        final scale = animationStyle == 'spring_pop'
+            ? 1 +
+                  0.22 *
+                      math.sin(progress * math.pi * 3) *
+                      math.exp(-progress * 6)
+            : 1 + 0.035 * settled;
+        final lift = animationStyle == 'float_lift' ? settled * 4 : 0;
+        canvas.save();
+        canvas.translate(bounds.center.dx, bounds.center.dy - lift);
+        canvas.scale(scale);
+        canvas.translate(-bounds.center.dx, -bounds.center.dy);
+        canvas.clipPath(path, doAntiAlias: false);
+        highlightedPainter.paint(canvas, Offset.zero);
+        canvas.restore();
+      }
+    }
   }
 
   void _paintLiftedText(
@@ -943,6 +1074,10 @@ class _TimedLyricSweepPainter extends CustomPainter {
         oldDelegate.currentPosition != currentPosition ||
         oldDelegate.highlightLift != highlightLift ||
         oldDelegate.glowSigma != glowSigma ||
+        oldDelegate.animationStyle != animationStyle ||
+        oldDelegate.glowColor != glowColor ||
+        oldDelegate.glowOpacity != glowOpacity ||
+        oldDelegate.sweepAccentColor != sweepAccentColor ||
         oldDelegate.pendingPainter != pendingPainter ||
         oldDelegate.highlightedPainter != highlightedPainter;
   }

@@ -69,6 +69,7 @@ dependencies:
   cupertino_ui: ^1.1.8
   material_3_expressive: ^1.2.5
   material_color_utilities: 0.13.0
+  google_fonts: ^6.3.2
 
   # Permissions
   permission_handler: ^13.1.1

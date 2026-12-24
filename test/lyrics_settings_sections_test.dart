@@ -18,6 +18,7 @@ import 'package:mornye/widgets/settings_category_row.dart';
 import 'package:mornye/widgets/settings_group.dart';
 import 'package:mornye/widgets/settings_previews.dart';
 import 'package:mornye/widgets/settings_previews_lyrics.dart';
+import 'package:mornye/widgets/lyrics_visual_settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'lyrics_translation_provider_test.dart' show MemoryLyricsAiKeyStore;
@@ -58,6 +59,7 @@ Future<ProviderContainer> _pump(
   final container = ProviderContainer(
     overrides: [
       initialSettingsProvider.overrideWithValue(settings),
+      lyricsPreviewAnimationProvider.overrideWithValue(false),
       extensionProvider.overrideWith(_Extensions.new),
       lyricsAiKeyStoreProvider.overrideWithValue(MemoryLyricsAiKeyStore()),
       lyricsTranslationCacheProvider.overrideWithValue(_Cache()),
@@ -169,6 +171,14 @@ void main() {
       const LyricsSettingsPage(section: LyricsSettingsSection.view),
     );
     final l10n = _l10n(tester);
+    expect(find.text('LIVE PREVIEW'), findsOneWidget);
+    expect(find.text('Lyrics layout'), findsOneWidget);
+    await tester.tap(find.text('Lyrics layout'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apple Style'));
+    await tester.pumpAndSettle();
+    expect(container.read(settingsProvider).lyricsLayoutStyle, 'apple');
+
     expect(_preview<LyricsViewPreview>(tester).scale, 1);
     container
         .read(themeProvider.notifier)

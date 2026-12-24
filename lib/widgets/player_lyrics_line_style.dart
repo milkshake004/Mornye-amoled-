@@ -10,20 +10,30 @@ Iterable<(String, TextStyle, List<LyricWord>, bool)> _lyricSupplements(
     (line.translation, true),
   ]) {
     if (text == null || text.trim().isEmpty) continue;
+    final selectedWeight = _lyricsWeight(context).value;
+    final supportWeight = selectedWeight == FontWeight.w700.value
+        ? context.isMornye
+              ? (translation ? FontWeight.w600 : FontWeight.w700)
+              : FontWeight.w500
+        : FontWeight.values.firstWhere(
+            (weight) => weight.value == (selectedWeight - 100).clamp(300, 800),
+            orElse: () => FontWeight.w500,
+          );
     yield (
       text,
-      base.copyWith(
-        fontSize:
-            (context.isMornye
-                ? (translation ? 18.0 : 22.0)
-                : isDesktopPlatform
-                ? (translation ? 18.0 : 20.0)
-                : (translation ? 14.0 : 16.0)) *
-            (line.isBackground ? 0.8 : 1),
-        height: 1.35,
-        fontWeight: context.isMornye
-            ? (translation ? FontWeight.w600 : FontWeight.bold)
-            : FontWeight.w500,
+      _withLyricsFont(
+        context,
+        base.copyWith(
+          fontSize:
+              (context.isMornye
+                  ? (translation ? 18.0 : 22.0)
+                  : isDesktopPlatform
+                  ? (translation ? 18.0 : 20.0)
+                  : (translation ? 14.0 : 16.0)) *
+              (line.isBackground ? 0.8 : 1),
+          height: 1.35,
+          fontWeight: supportWeight,
+        ),
       ),
       translation ? line.translationWords : line.romanizationWords,
       translation,
@@ -32,19 +42,48 @@ Iterable<(String, TextStyle, List<LyricWord>, bool)> _lyricSupplements(
 }
 
 TextStyle _primaryLyricStyle(BuildContext context, {bool background = false}) =>
-    DefaultTextStyle.of(context).style.merge(
-      (Theme.of(context).textTheme.headlineSmall ?? const TextStyle()).copyWith(
-        fontSize: context.isMornye
-            ? _mornyeLyricFontSize * (background ? 0.68 : 1)
-            : background
-            ? _materialBackgroundLyricFontSize
-            : _materialLyricFontSize,
-        height: context.tokens.lyricsLineHeight,
-        fontWeight: FontWeight.bold,
+    _withLyricsFont(
+      context,
+      DefaultTextStyle.of(context).style.merge(
+        (Theme.of(context).textTheme.headlineSmall ?? const TextStyle())
+            .copyWith(
+              fontSize: context.isMornye
+                  ? _mornyeLyricFontSize * (background ? 0.68 : 1)
+                  : background
+                  ? _materialBackgroundLyricFontSize
+                  : _materialLyricFontSize,
+              height: context.tokens.lyricsLineHeight,
+              fontWeight: _lyricsWeight(context),
+            ),
       ),
     );
 
+List<Shadow>? _activeLyricShadows(BuildContext context) {
+  final options = LyricsVisualOptions.of(context);
+  if (options.glowIntensity == 0) return null;
+  final color = options.glowColor == 'accent'
+      ? Theme.of(context).colorScheme.primary
+      : Theme.of(context).colorScheme.onSurface;
+  return [
+    Shadow(
+      color: color.withValues(alpha: options.glowIntensity * 0.75),
+      blurRadius: 18 * options.glowIntensity,
+    ),
+    Shadow(
+      color: color.withValues(alpha: options.glowIntensity * 0.35),
+      blurRadius: 36 * options.glowIntensity,
+    ),
+  ];
+}
+
 TextAlign _lyricTextAlign(BuildContext context, LyricLine line) {
+  switch (LyricsVisualOptions.of(context).layoutStyle) {
+    case 'apple':
+      return TextAlign.left;
+    case 'centered':
+    case 'minimal':
+      return TextAlign.center;
+  }
   final voice = line.voice;
   if (voice == null) return TextAlign.start;
   // The lead voice keeps the reading start, so duets mirror in right-to-left
@@ -111,6 +150,7 @@ Widget _withLyricSupplements(
   required TextAlign textAlign,
   Widget Function(String, List<LyricWord>, TextStyle)? timedText,
   Widget Function(String, List<LyricWord>, TextStyle)? timedSupplementText,
+  bool active = false,
 }) {
   if (line.romanization == null && line.translation == null) return primary;
   final AlignmentGeometry alignment = switch (textAlign) {
@@ -139,6 +179,9 @@ Widget _withLyricSupplements(
                       textAlign,
                       style.copyWith(
                         color: color.withValues(alpha: color.a * 0.8),
+                        shadows: active && words.isEmpty
+                            ? _activeLyricShadows(context)
+                            : null,
                       ),
                     ),
             ),
