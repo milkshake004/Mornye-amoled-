@@ -33,8 +33,8 @@ class MornyeTheme extends ThemeExtension<MornyeTheme> {
   final double glassClarity;
   final bool glassOutlines;
 
-  /// AMOLED Dark on a computer: the earlier black window instead of the
-  /// graphite one. Phones are black in the dark either way.
+  /// Whether AMOLED Dark replaces the dark palette with black and near-black
+  /// surfaces. Retained as theme metadata for local surface rebuilds.
   final bool pureBlack;
 
   static bool pureBlackOf(BuildContext context) =>
@@ -167,7 +167,7 @@ class MornyeTheme extends ThemeExtension<MornyeTheme> {
     String? fontFamily,
     double glassClarity = kDefaultMornyeGlassClarity,
     bool glassOutlines = true,
-    bool pureBlack = false,
+    bool useAmoled = false,
   }) {
     final key = (
       defaultTargetPlatform,
@@ -177,7 +177,7 @@ class MornyeTheme extends ThemeExtension<MornyeTheme> {
       accent,
       useSystemFont,
       fontFamily,
-      pureBlack,
+      useAmoled,
     );
     var theme = _themeCache.remove(key);
     // Artwork chrome only tints a few roles, so derive it from the base theme.
@@ -187,7 +187,7 @@ class MornyeTheme extends ThemeExtension<MornyeTheme> {
             selectedAccent: accent,
             useSystemFont: useSystemFont,
             fontFamily: fontFamily,
-            pureBlack: pureBlack,
+            useAmoled: useAmoled,
           )
         : _withChromeSurface(
             build(
@@ -195,7 +195,7 @@ class MornyeTheme extends ThemeExtension<MornyeTheme> {
               accent: accent,
               useSystemFont: useSystemFont,
               fontFamily: fontFamily,
-              pureBlack: pureBlack,
+              useAmoled: useAmoled,
             ),
             chromeSurface,
           );
@@ -260,6 +260,7 @@ class MornyeTheme extends ThemeExtension<MornyeTheme> {
     BuildContext context, {
     Brightness? brightness,
     Color? chromeSurface,
+    bool useAmoled = false,
   }) {
     final theme = Theme.of(context);
     final preferences = theme.extension<MornyeTheme>();
@@ -271,7 +272,7 @@ class MornyeTheme extends ThemeExtension<MornyeTheme> {
       fontFamily: preferences?.fontFamily,
       glassClarity: preferences?.glassClarity ?? kDefaultMornyeGlassClarity,
       glassOutlines: preferences?.glassOutlines ?? true,
-      pureBlack: preferences?.pureBlack ?? false,
+      useAmoled: useAmoled || (preferences?.pureBlack ?? false),
     );
   }
 
@@ -280,15 +281,14 @@ class MornyeTheme extends ThemeExtension<MornyeTheme> {
     required MornyeAccent selectedAccent,
     required bool useSystemFont,
     String? fontFamily,
-    bool pureBlack = false,
+    bool useAmoled = false,
   }) {
     final dark = brightness == Brightness.dark;
+    final amoledDark = dark && useAmoled;
     final accent = accentColor(selectedAccent, brightness);
     final foreground = dark ? Colors.white : Colors.black;
-    // Dark desktop windows use the reference app's graphite, not black, so
-    // grouped surfaces step lighter than the page instead of darker. Pure
-    // black keeps the phone's colors, as computers had before 5.5.
-    final desktopDark = dark && isDesktopPlatform && !pureBlack;
+    // Keep the graphite window only when AMOLED dark mode is off.
+    final desktopDark = dark && isDesktopPlatform && !useAmoled;
     // There, text and glyphs take the system label color, white at 85%
     // (221 on the page); the sidebar's rows stay fully white.
     final label = desktopDark ? const Color(0xd9ffffff) : foreground;
@@ -297,11 +297,23 @@ class MornyeTheme extends ThemeExtension<MornyeTheme> {
         : dark
         ? Colors.black
         : Colors.white;
-    final grouped = desktopDark
+    final grouped = amoledDark
+        ? const Color(0xff0d0d0f)
+        : desktopDark
         ? const Color(0xff2c2c2c)
         : dark
         ? const Color(0xff1c1c1e)
         : const Color(0xfff2f2f7);
+    final elevated = amoledDark
+        ? const Color(0xff141416)
+        : dark
+        ? const Color(0xff2c2c2e)
+        : grouped;
+    final highest = amoledDark
+        ? const Color(0xff1f1f22)
+        : dark
+        ? const Color(0xff3a3a3c)
+        : const Color(0xffe5e5ea);
     final secondary = dark ? const Color(0xff98989f) : const Color(0xff6c6c70);
     final scheme =
         ColorScheme.fromSeed(
@@ -327,14 +339,10 @@ class MornyeTheme extends ThemeExtension<MornyeTheme> {
           surfaceContainer: grouped,
           surfaceContainerHigh: desktopDark
               ? const Color(0xff363636)
-              : dark
-              ? const Color(0xff2c2c2e)
-              : grouped,
+              : elevated,
           surfaceContainerHighest: desktopDark
               ? const Color(0xff404040)
-              : dark
-              ? const Color(0xff3a3a3c)
-              : const Color(0xffe5e5ea),
+              : highest,
           onSurfaceVariant: secondary,
           outline: secondary,
           outlineVariant: dark
@@ -416,7 +424,7 @@ class MornyeTheme extends ThemeExtension<MornyeTheme> {
           accent: selectedAccent,
           useSystemFont: useSystemFont,
           fontFamily: fontFamily,
-          pureBlack: pureBlack,
+          pureBlack: useAmoled,
         ),
         tokens,
       ],
