@@ -310,7 +310,7 @@ class _WordHighlightedLyricLineState
     final decorativeMotion =
         !MediaQuery.disableAnimationsOf(context) &&
         !ref.read(lowEndDeviceProvider);
-    final glow = context.isMornye && ref.read(mornyeLiquidGlassProvider);
+    final glow = LyricsVisualOptions.of(context).glowSpec.enabled;
     var end = Duration.zero;
     for (final words in [
       widget.line.words,
@@ -319,12 +319,15 @@ class _WordHighlightedLyricLineState
     ]) {
       for (var index = 0; index < words.length; index++) {
         var wordEnd = _segmentEnd(words, index);
-        if (decorativeMotion && identical(words, widget.line.words)) {
-          // Glow fades for 500ms after a held word; short-word lift may finish
-          // later than the color sweep (start + 540ms).
+        if (identical(words, widget.line.words)) {
+          // Glow fades for 500ms after a word ends whenever glow is enabled.
           if (glow) wordEnd += const Duration(milliseconds: 500);
-          final liftEnd = words[index].time + const Duration(milliseconds: 540);
-          if (liftEnd > wordEnd) wordEnd = liftEnd;
+          if (decorativeMotion) {
+            // Short-word lift may finish later than the color sweep.
+            final liftEnd =
+                words[index].time + const Duration(milliseconds: 540);
+            if (liftEnd > wordEnd) wordEnd = liftEnd;
+          }
         }
         if (wordEnd > end) end = wordEnd;
       }
@@ -416,16 +419,26 @@ class _WordHighlightedLyricLineState
     final highlightedColor = widget.colorScheme.onSurface;
     final mornye = context.isMornye;
     final pendingColor = options.wordAnimationStyle == 'focus_sharpen'
-        ? _mornyeLyricInk(widget.colorScheme).withValues(alpha: 0.24)
+        ? _mornyeLyricInk(widget.colorScheme).withValues(alpha: 0.26)
         : options.layoutStyle == 'minimal'
         ? widget.colorScheme.onSurfaceVariant.withValues(alpha: 0.4)
         : mornye
         ? _mornyeLyricInk(widget.colorScheme).withValues(alpha: 0.4)
         : widget.colorScheme.onSurfaceVariant.withValues(alpha: 0.6);
-    final glowColor = options.glowColor == 'accent'
-        ? widget.colorScheme.primary
-        : widget.colorScheme.onSurface;
-    final size = style.fontSize ?? 24;
+    final glowSpec = options.glowSpec;
+    final glowColor = options.resolvedGlowColor;
+    final decorativeMotion =
+        !MediaQuery.disableAnimationsOf(context) &&
+        !ref.watch(lowEndDeviceProvider);
+    final liftEnabled =
+        lift &&
+        decorativeMotion &&
+        (options.wordAnimationStyle == 'default' ||
+            options.wordAnimationStyle == 'fluid_sweep' ||
+            options.wordAnimationStyle == 'float_lift');
+    final sweepAccentColor = options.glowColor == 'accent'
+        ? glowColor
+        : Colors.white;
     return _SweepingTimedLyricText(
       segments: [for (final word in words) word.text],
       starts: [for (final word in words) word.time],
@@ -441,29 +454,15 @@ class _WordHighlightedLyricLineState
       pendingColor: pendingColor,
       highlightedColor: highlightedColor,
       semanticsLabel: text,
-      // Sung words rise in both styles; the glow behind held words belongs
-      // to Mornye's look. Each risen word paints the line again on every
-      // frame and the glow filters it, so a low-end device skips the rise,
-      // and the glow needs a device that draws filtered lyrics (like the
-      // blur of the lines around the current one).
-      liftEnabled:
-          lift &&
-          (options.wordAnimationStyle == 'default' ||
-              options.wordAnimationStyle == 'fluid_sweep' ||
-              options.wordAnimationStyle == 'float_lift') &&
-          !MediaQuery.disableAnimationsOf(context) &&
-          !ref.watch(lowEndDeviceProvider),
-      glowEnabled:
-          (mornye && ref.watch(mornyeLiquidGlassProvider)) ||
-          options.glowIntensity > 0 ||
-          options.wordAnimationStyle == 'soft_bloom',
+      liftEnabled: liftEnabled,
+      decorativeMotion: decorativeMotion,
+      glowEnabled: glowSpec.enabled && decorativeMotion,
+      glowSpec: glowSpec,
       animationStyle: options.wordAnimationStyle,
       glowColor: glowColor,
-      glowOpacity: options.glowIntensity,
-      sweepAccentColor: widget.colorScheme.primary,
-      glowSigma: options.glowIntensity > 0
-          ? size * (0.12 + options.glowIntensity * 0.24)
-          : null,
+      glowOpacity: glowSpec.intensity,
+      sweepAccentColor: sweepAccentColor,
+      glowSigma: glowSpec.enabled && decorativeMotion ? glowSpec.maxSigma : 0,
       maxLines: widget.maxLines,
     );
   }
@@ -485,9 +484,11 @@ class _SweepingTimedLyricText extends StatefulWidget {
   final Color highlightedColor;
   final String semanticsLabel;
   final bool liftEnabled;
+  final bool decorativeMotion;
 
-  /// Glows behind held words while [liftEnabled].
+  /// Multi-layer glow behind sung words when enabled by the user.
   final bool glowEnabled;
+  final LyricsGlowSpec glowSpec;
   final String animationStyle;
   final Color glowColor;
   final double glowOpacity;
@@ -508,7 +509,9 @@ class _SweepingTimedLyricText extends StatefulWidget {
     required this.highlightedColor,
     required this.semanticsLabel,
     required this.liftEnabled,
+    required this.decorativeMotion,
     required this.glowEnabled,
+    required this.glowSpec,
     required this.animationStyle,
     required this.glowColor,
     required this.glowOpacity,
@@ -525,6 +528,7 @@ class _SweepingTimedLyricText extends StatefulWidget {
 class _SweepingTimedLyricTextState extends State<_SweepingTimedLyricText> {
   TextPainter? _pendingPainter;
   TextPainter? _highlightedPainter;
+  TextPainter? _glowPainter;
   String? _cachedText;
   TextStyle? _cachedStyle;
   TextAlign? _cachedAlignment;
@@ -533,6 +537,8 @@ class _SweepingTimedLyricTextState extends State<_SweepingTimedLyricText> {
   Locale? _cachedLocale;
   Color? _cachedPendingColor;
   Color? _cachedHighlightedColor;
+  Color? _cachedGlowColor;
+  bool? _cachedGlowEnabled;
   int? _cachedMaxLines;
   List<String>? _cachedSegments;
   List<List<Rect>>? _cachedSegmentBoxes;
@@ -546,6 +552,7 @@ class _SweepingTimedLyricTextState extends State<_SweepingTimedLyricText> {
     TextScaler textScaler,
     Locale? locale,
   ) {
+    final needGlowPainter = widget.glowEnabled && widget.glowSpec.enabled;
     if (_cachedText == text &&
         _cachedStyle == widget.style &&
         _cachedAlignment == widget.textAlign &&
@@ -554,12 +561,15 @@ class _SweepingTimedLyricTextState extends State<_SweepingTimedLyricText> {
         _cachedLocale == locale &&
         _cachedMaxLines == widget.maxLines &&
         _cachedPendingColor == widget.pendingColor &&
-        _cachedHighlightedColor == widget.highlightedColor) {
+        _cachedHighlightedColor == widget.highlightedColor &&
+        _cachedGlowColor == widget.glowColor &&
+        _cachedGlowEnabled == needGlowPainter) {
       return;
     }
 
     _pendingPainter?.dispose();
     _highlightedPainter?.dispose();
+    _glowPainter?.dispose();
     _cachedSegmentBoxes = null;
     _cachedSegmentDirections = null;
     _pendingPainter = TextPainter(
@@ -586,6 +596,22 @@ class _SweepingTimedLyricTextState extends State<_SweepingTimedLyricText> {
       maxLines: widget.maxLines,
       ellipsis: widget.maxLines == null ? null : '\u2026',
     );
+    // Dedicated painter tinted directly in glowColor so saveLayer + blur
+    // always blooms in the exact selected color on both Skia and Impeller.
+    _glowPainter = needGlowPainter
+        ? TextPainter(
+            text: TextSpan(
+              text: text,
+              style: widget.style.copyWith(color: widget.glowColor),
+            ),
+            textAlign: widget.textAlign,
+            textDirection: textDirection,
+            textScaler: textScaler,
+            locale: locale,
+            maxLines: widget.maxLines,
+            ellipsis: widget.maxLines == null ? null : '\u2026',
+          )
+        : null;
     _cachedText = text;
     _cachedStyle = widget.style;
     _cachedAlignment = widget.textAlign;
@@ -595,6 +621,8 @@ class _SweepingTimedLyricTextState extends State<_SweepingTimedLyricText> {
     _cachedMaxLines = widget.maxLines;
     _cachedPendingColor = widget.pendingColor;
     _cachedHighlightedColor = widget.highlightedColor;
+    _cachedGlowColor = widget.glowColor;
+    _cachedGlowEnabled = needGlowPainter;
   }
 
   (List<List<Rect>>, List<List<TextDirection>>) _segmentBoxes(
@@ -611,17 +639,10 @@ class _SweepingTimedLyricTextState extends State<_SweepingTimedLyricText> {
 
     final segmentBoxes = <List<Rect>>[];
     final segmentDirections = <List<TextDirection>>[];
-    // Each run sweeps in the direction it is laid out in: a Latin word or a
-    // number in an Arabic line reads left to right, an Arabic word in a
-    // Latin line right to left. A word split into several runs on one row
-    // (a font change) takes them in its own reading order, else in the
-    // line's.
     final lineRightToLeft = _cachedDirection == TextDirection.rtl;
     var segmentOffset = 0;
     for (final segment in widget.segments) {
       final segmentEnd = segmentOffset + segment.length;
-      // Select the whole timed word, keeping paragraph shaping and wrapping
-      // intact. All of its text runs share the same vertical movement.
       final textBoxes = _highlightedPainter!
           .getBoxesForSelection(
             TextSelection(baseOffset: segmentOffset, extentOffset: segmentEnd),
@@ -643,8 +664,6 @@ class _SweepingTimedLyricTextState extends State<_SweepingTimedLyricText> {
       segmentDirections.add([for (final box in textBoxes) box.direction]);
       segmentOffset = segmentEnd;
     }
-    // Snapshot contents: callers can rebuild equal lists or mutate boundaries
-    // without changing the joined text. Timing is supplied separately below.
     _cachedSegments = List<String>.of(widget.segments);
     _cachedMinWidth = minWidth;
     _cachedMaxWidth = maxWidth;
@@ -657,6 +676,7 @@ class _SweepingTimedLyricTextState extends State<_SweepingTimedLyricText> {
   void dispose() {
     _pendingPainter?.dispose();
     _highlightedPainter?.dispose();
+    _glowPainter?.dispose();
     super.dispose();
   }
 
@@ -678,6 +698,8 @@ class _SweepingTimedLyricTextState extends State<_SweepingTimedLyricText> {
           ..layout(minWidth: minWidth, maxWidth: maxWidth);
         final highlightedPainter = _highlightedPainter!
           ..layout(minWidth: minWidth, maxWidth: maxWidth);
+        final glowPainter = _glowPainter
+          ?..layout(minWidth: minWidth, maxWidth: maxWidth);
         final width = constraints.hasBoundedWidth
             ? constraints.maxWidth
             : pendingPainter.width;
@@ -686,6 +708,18 @@ class _SweepingTimedLyricTextState extends State<_SweepingTimedLyricText> {
           minWidth,
           maxWidth,
         );
+        final scaledSize = textScaler.scale(widget.style.fontSize ?? 24);
+        final highlightLift = widget.liftEnabled
+            ? switch (widget.animationStyle) {
+                'float_lift' => (scaledSize * 0.09).clamp(2.2, 3.2),
+                'fluid_sweep' => (scaledSize * 0.06).clamp(1.5, 2.0),
+                _ => (scaledSize * 0.05).clamp(0.0, 2.0),
+              }
+            : 0.0;
+        final glowSigma =
+            widget.glowEnabled && widget.glowSpec.enabled
+                ? (widget.glowSigma ?? widget.glowSpec.maxSigma)
+                : 0.0;
 
         return RepaintBoundary(
           child: Semantics(
@@ -701,17 +735,14 @@ class _SweepingTimedLyricTextState extends State<_SweepingTimedLyricText> {
                 repaint: widget.repaint,
                 pendingPainter: pendingPainter,
                 highlightedPainter: highlightedPainter,
-                highlightLift: widget.liftEnabled
-                    ? (textScaler.scale(widget.style.fontSize ?? 24) * 0.05)
-                          .clamp(0.0, 2.0)
-                    : 0,
-                glowSigma: widget.glowEnabled
-                    ? widget.glowSigma ??
-                          textScaler.scale(widget.style.fontSize ?? 24) * 0.2
-                    : 0,
+                glowPainter: glowPainter,
+                highlightLift: highlightLift,
+                decorativeMotion: widget.decorativeMotion,
+                glowSigma: glowSigma,
+                glowSpec: widget.glowEnabled ? widget.glowSpec : LyricsGlowSpec.off,
                 animationStyle: widget.animationStyle,
                 glowColor: widget.glowColor,
-                glowOpacity: widget.glowOpacity,
+                glowOpacity: widget.glowEnabled ? widget.glowOpacity : 0,
                 sweepAccentColor: widget.sweepAccentColor,
               ),
             ),
@@ -730,17 +761,37 @@ class _TimedLyricSweepPainter extends CustomPainter {
   final Duration Function() currentPosition;
   final TextPainter pendingPainter;
   final TextPainter highlightedPainter;
+  final TextPainter? glowPainter;
   final double highlightLift;
+  final bool decorativeMotion;
 
-  /// Blur radius of the glow behind held words; 0 disables it.
+  /// Outer blur sigma of the glow behind sung words; 0 disables it completely.
   final double glowSigma;
+  final LyricsGlowSpec glowSpec;
   final String animationStyle;
   final Color glowColor;
   final double glowOpacity;
   final Color sweepAccentColor;
-  late final ImageFilter? _glowFilter = glowSigma > 0
-      ? ImageFilter.blur(sigmaX: glowSigma, sigmaY: glowSigma)
-      : null;
+
+  late final List<({ImageFilter filter, double sigma, double alpha})>
+  _glowLayers = glowSigma > 0 && glowSpec.enabled && glowPainter != null
+      ? [
+          for (final layer in glowSpec.layers)
+            (
+              filter: ImageFilter.blur(
+                sigmaX: layer.sigma,
+                sigmaY: layer.sigma,
+              ),
+              sigma: layer.sigma,
+              alpha: layer.alpha,
+            ),
+        ]
+      : const [];
+
+  static final ImageFilter _focusPendingBlur = ImageFilter.blur(
+    sigmaX: 1.8,
+    sigmaY: 1.8,
+  );
 
   _TimedLyricSweepPainter({
     required this.segmentBoxes,
@@ -751,8 +802,11 @@ class _TimedLyricSweepPainter extends CustomPainter {
     required Listenable repaint,
     required this.pendingPainter,
     required this.highlightedPainter,
+    required this.glowPainter,
     required this.highlightLift,
+    required this.decorativeMotion,
     required this.glowSigma,
+    required this.glowSpec,
     required this.animationStyle,
     required this.glowColor,
     required this.glowOpacity,
@@ -761,15 +815,53 @@ class _TimedLyricSweepPainter extends CustomPainter {
 
   static final Paint _layerPaint = Paint();
 
+  /// Smooth glow strength in `0..1` for all sung words (not only >900ms held
+  /// words), with a gentle 500ms fade-out tail after each word completes.
+  double _wordGlowStrength({
+    required Duration position,
+    required Duration start,
+    required Duration end,
+  }) {
+    if (glowSigma <= 0 || !glowSpec.enabled || position <= start) return 0;
+    if (position < end && end > start) {
+      final progress =
+          (position - start).inMicroseconds / (end - start).inMicroseconds;
+      final ramp = Curves.easeOutCubic.transform((progress / 0.45).clamp(0, 1));
+      final held = syncedLyricSegmentGlow(
+        position: position,
+        start: start,
+        end: end,
+      );
+      return math.max(ramp, held).clamp(0.0, 1.0);
+    }
+    final sinceEnd = (position - end).inMicroseconds / 1000.0;
+    if (sinceEnd >= 500.0) return 0;
+    return 1.0 - Curves.easeInOutCubic.transform((sinceEnd / 500.0).clamp(0, 1));
+  }
+
+  bool get _usesWordTransformPass =>
+      decorativeMotion &&
+      (animationStyle == 'spring_pop' ||
+          animationStyle == 'float_lift' ||
+          animationStyle == 'soft_bloom' ||
+          animationStyle == 'focus_sharpen');
+
   @override
   void paint(Canvas canvas, Size size) {
+    final position = currentPosition();
     final pendingPaths = <double, Path>{};
     final completedPaths = <double, Path>{};
     final partialBoxes = <(Rect, double, double, double, bool)>[];
-    final fluidBoxes = <(Rect, double, bool)>[];
-    final glows = <(Path, double, double, Color)>[];
-    final position = currentPosition();
+    final glows = <(Path, double, double)>[];
+    final pendingBlurPath =
+        decorativeMotion && animationStyle == 'focus_sharpen' ? Path() : null;
+    final specialWords = <(int, double, double)>[];
+    final isFluid = animationStyle == 'fluid_sweep';
+    final isFocus = decorativeMotion && animationStyle == 'focus_sharpen';
+    final isSoftBloom = decorativeMotion && animationStyle == 'soft_bloom';
     var hasLift = false;
+    var hasSpecial = false;
+
     for (var index = 0; index < segmentBoxes.length; index++) {
       final timed = index < starts.length && index < ends.length;
       final value = timed
@@ -780,41 +872,62 @@ class _TimedLyricSweepPainter extends CustomPainter {
             )
           : 0.0;
       final boxes = segmentBoxes[index];
-      final rawLift = highlightLift > 0 && timed
-          ? highlightLift *
-                syncedLyricSegmentLift(
-                  position: position,
-                  start: starts[index],
-                  end: ends[index],
-                )
-          : 0.0;
-      // Quantize lift to quarter-pixel buckets so words at matching heights
-      // coalesce into a single TextPainter draw pass.
-      final lift = rawLift == 0 ? 0.0 : (rawLift * 4).round() * 0.25;
-      if (lift != 0) hasLift = true;
-      final glow = glowSigma > 0 && timed && value > 0
-          ? syncedLyricSegmentGlow(
+      final glowStrength = timed && _glowLayers.isNotEmpty
+          ? _wordGlowStrength(
               position: position,
               start: starts[index],
               end: ends[index],
             )
           : 0.0;
-      final glowPath = glow > 0.01 ? Path() : null;
-      // Only the advancing edge and its glow need the widths and reading
-      // order of the runs. Most words are fully pending or fully sung.
-      if (value == 0 || (value == 1 && glowPath == null)) {
-        if (highlightLift == 0 && value == 0) continue;
-        for (final box in boxes) {
-          if (box.width <= 0) continue;
-          if (highlightLift > 0) {
-            pendingPaths.putIfAbsent(lift, Path.new).addRect(box);
+
+      // Words handled by the dedicated single-pass transform/effect renderer
+      // are excluded from flat base passes so no ghost duplicate appears.
+      if (_usesWordTransformPass && timed && value > 0 && value < 1) {
+        specialWords.add((index, value, glowStrength));
+        hasSpecial = true;
+        continue;
+      }
+
+      final rawLift = highlightLift > 0 && timed
+          ? isFluid
+                ? highlightLift * lyricsWordWave(value)
+                : highlightLift *
+                      syncedLyricSegmentLift(
+                        position: position,
+                        start: starts[index],
+                        end: ends[index],
+                      )
+          : 0.0;
+      final lift = rawLift == 0 ? 0.0 : (rawLift * 4).round() * 0.25;
+      if (lift != 0) hasLift = true;
+      final glowPath = glowStrength > 0.01 ? Path() : null;
+
+      if (value == 0) {
+        if (pendingBlurPath != null) {
+          for (final box in boxes) {
+            if (box.width > 0) pendingBlurPath.addRect(box);
           }
-          if (value == 1) {
-            completedPaths.putIfAbsent(lift, Path.new).addRect(box);
+        } else if (highlightLift > 0 || _usesWordTransformPass) {
+          for (final box in boxes) {
+            if (box.width > 0) {
+              pendingPaths.putIfAbsent(lift, Path.new).addRect(box);
+            }
           }
         }
         continue;
       }
+
+      if (value == 1 && glowPath == null) {
+        for (final box in boxes) {
+          if (box.width <= 0) continue;
+          if (highlightLift > 0 || _usesWordTransformPass || isFocus) {
+            pendingPaths.putIfAbsent(lift, Path.new).addRect(box);
+          }
+          completedPaths.putIfAbsent(lift, Path.new).addRect(box);
+        }
+        continue;
+      }
+
       final directions = index < segmentDirections.length
           ? segmentDirections[index]
           : const <TextDirection>[];
@@ -826,21 +939,13 @@ class _TimedLyricSweepPainter extends CustomPainter {
         final rtl =
             boxIndex < directions.length &&
             directions[boxIndex] == TextDirection.rtl;
-        if (animationStyle == 'fluid_sweep' && value > 0) {
-          fluidBoxes.add((box, value, rtl));
-        }
-        if (highlightLift > 0) {
+        if (highlightLift > 0 || _usesWordTransformPass || isFocus) {
           pendingPaths.putIfAbsent(lift, Path.new).addRect(box);
         }
-        // Keep the color sweep continuous across wrapping and font fallback,
-        // independently of the movement shared by the whole word.
         final revealWidth = width * value - consumed;
-        // A wide, soft leading edge reads as a smooth flow, not a wipe.
-        final feather = ((highlightLift > 0 ? width : box.width) * 0.3).clamp(
-          4.0,
-          16.0,
-        );
-        // Only the sung part glows, so unsung letters never light up early.
+        final feather = isFluid
+            ? (width * 0.42).clamp(10.0, 28.0)
+            : ((highlightLift > 0 ? width : box.width) * 0.3).clamp(4.0, 16.0);
         if (glowPath != null && revealWidth > 0) {
           final clampedReveal = revealWidth.clamp(0.0, box.width);
           glowPath.addRect(
@@ -859,29 +964,34 @@ class _TimedLyricSweepPainter extends CustomPainter {
                   ),
           );
         }
-        if (value > 0 && revealWidth >= box.width) {
+        if (revealWidth >= box.width) {
           completedPaths.putIfAbsent(lift, Path.new).addRect(box);
-        } else if (value > 0 && revealWidth > -feather) {
+        } else if (revealWidth > -feather) {
           partialBoxes.add((box, revealWidth / box.width, lift, feather, rtl));
         }
         consumed += box.width;
       }
       if (glowPath != null) {
-        final effectGlow = glowOpacity > 0
-            ? glowOpacity
-            : animationStyle == 'soft_bloom'
-            ? 0.3
-            : 0.55;
-        final color = glowOpacity > 0 || animationStyle == 'soft_bloom'
-            ? glowColor
-            : Colors.black;
-        glows.add((glowPath, lift, glow * effectGlow, color));
+        glows.add((glowPath, lift, glowStrength));
       }
     }
 
-    // Move both colors together, so a raised highlight never leaves a dim
-    // duplicate behind. Most words share the resting or completed position.
-    if (highlightLift > 0 && hasLift) {
+    // 1. Base pending text (kept separate from transformed active words).
+    if (pendingBlurPath != null) {
+      final bounds = pendingBlurPath.getBounds().inflate(6.0);
+      if (!bounds.isEmpty) {
+        canvas.saveLayer(
+          bounds,
+          Paint()..imageFilter = _focusPendingBlur,
+        );
+        canvas.clipPath(pendingBlurPath, doAntiAlias: false);
+        pendingPainter.paint(canvas, Offset.zero);
+        canvas.restore();
+      }
+      for (final entry in pendingPaths.entries) {
+        _paintLiftedText(canvas, pendingPainter, entry.value, entry.key);
+      }
+    } else if (highlightLift > 0 && hasLift || hasSpecial) {
       for (final entry in pendingPaths.entries) {
         _paintLiftedText(canvas, pendingPainter, entry.value, entry.key);
       }
@@ -889,29 +999,15 @@ class _TimedLyricSweepPainter extends CustomPainter {
       pendingPainter.paint(canvas, Offset.zero);
     }
 
-    // A blurred copy of the sung letters behind them. Usually at most one
-    // held word glows, so the extra layer stays cheap.
-    final glowFilter = _glowFilter;
-    if (glowFilter != null) {
-      for (final (clip, lift, glow, color) in glows) {
-        final bounds = clip.getBounds().inflate(glowSigma * 3);
-        canvas.save();
-        canvas.translate(0, -lift);
-        canvas.saveLayer(
-          bounds,
-          Paint()
-            ..color = color.withValues(alpha: glow)
-            ..imageFilter = glowFilter,
-        );
-        canvas.clipPath(clip, doAntiAlias: false);
-        highlightedPainter.paint(canvas, Offset.zero);
-        canvas.restore();
-        canvas.restore();
+    // 2. Multi-layer soft bloom behind sung letters (strictly outside any
+    //    sweep ShaderMask so blur expands cleanly in exact glowColor).
+    if (_glowLayers.isNotEmpty && glowPainter != null) {
+      for (final (clip, lift, strength) in glows) {
+        _paintGlowLayers(canvas, clip, strength, lift: lift);
       }
     }
 
-    // Add each partial box's solid prefix into completedPaths so saveLayer
-    // only allocates an offscreen buffer for the narrow feather strip.
+    // 3. Solid completed highlights and soft-feathered leading strips.
     final featherStrips = <(Rect, Rect, double, bool)>[];
     for (final (box, value, lift, feather, rtl) in partialBoxes) {
       final boundary = rtl
@@ -936,7 +1032,6 @@ class _TimedLyricSweepPainter extends CustomPainter {
       final shaderRect = rtl
           ? Rect.fromLTRB(boundary - feather, box.top, boundary, box.bottom)
           : Rect.fromLTRB(boundary, box.top, boundary + feather, box.bottom);
-      // Half a pixel over the solid prefix, so no column falls between them.
       final featherRect =
           (rtl
                   ? Rect.fromLTRB(
@@ -967,6 +1062,28 @@ class _TimedLyricSweepPainter extends CustomPainter {
       canvas.clipRect(featherRect);
       canvas.saveLayer(featherRect, _layerPaint);
       highlightedPainter.paint(canvas, Offset.zero);
+      if (isFluid) {
+        final highlightInk =
+            highlightedPainter.text?.style?.color ?? Colors.white;
+        final edgeSheen =
+            Color.lerp(highlightInk, sweepAccentColor, 0.45) ?? highlightInk;
+        canvas.drawRect(
+          featherRect,
+          Paint()
+            ..blendMode = BlendMode.srcATop
+            ..shader = LinearGradient(
+              colors: rtl
+                  ? [
+                      edgeSheen.withValues(alpha: 0.0),
+                      edgeSheen.withValues(alpha: 0.65),
+                    ]
+                  : [
+                      edgeSheen.withValues(alpha: 0.65),
+                      edgeSheen.withValues(alpha: 0.0),
+                    ],
+            ).createShader(shaderRect),
+        );
+      }
       final mask = Paint()
         ..blendMode = BlendMode.dstIn
         ..shader = LinearGradient(
@@ -979,77 +1096,183 @@ class _TimedLyricSweepPainter extends CustomPainter {
       canvas.restore();
     }
 
-    for (final (box, progress, rtl) in fluidBoxes) {
-      final revealWidth = box.width * progress;
-      final reveal = rtl
-          ? Rect.fromLTRB(
-              box.right - revealWidth,
-              box.top,
-              box.right,
-              box.bottom,
-            )
-          : Rect.fromLTRB(
-              box.left,
-              box.top,
-              box.left + revealWidth,
-              box.bottom,
-            );
-      if (reveal.width <= 0) continue;
-      canvas.save();
-      canvas.clipRect(reveal);
-      canvas.saveLayer(box, Paint());
-      highlightedPainter.paint(canvas, Offset.zero);
-      canvas.drawRect(
-        box,
-        Paint()
-          ..blendMode = BlendMode.srcIn
-          ..shader = LinearGradient(
-            begin: rtl ? Alignment.centerRight : Alignment.centerLeft,
-            end: rtl ? Alignment.centerLeft : Alignment.centerRight,
-            colors: [
-              highlightedPainter.text?.style?.color ?? Colors.white,
-              sweepAccentColor,
-              highlightedPainter.text?.style?.color ?? Colors.white,
-            ],
-            stops: [0, progress, 1],
-          ).createShader(box),
-      );
-      canvas.restore();
-      canvas.restore();
-    }
+    // 4. Dedicated single-pass transform/effect renderer for Spring Pop,
+    //    Float & Lift, Soft Bloom, and Focus Sharpen.
+    for (final (index, progress, glowStrength) in specialWords) {
+      final boxes = segmentBoxes[index];
+      final path = Path();
+      for (final box in boxes) {
+        if (box.width > 0) path.addRect(box);
+      }
+      final bounds = path.getBounds();
+      if (bounds.isEmpty) continue;
+      final wave = lyricsWordWave(progress);
+      final double scale = switch (animationStyle) {
+        'spring_pop' => lyricsSpringPopScale(progress),
+        'float_lift' => 1.0 + 0.03 * wave,
+        'soft_bloom' => lyricsSoftBloomScale(progress),
+        'focus_sharpen' => lyricsFocusSharpenScale(progress),
+        _ => 1.0,
+      };
+      final double wordLift =
+          animationStyle == 'float_lift' ? highlightLift * wave : 0.0;
 
-    if (animationStyle == 'spring_pop' || animationStyle == 'float_lift') {
-      for (var index = 0; index < segmentBoxes.length; index++) {
-        if (index >= starts.length || index >= ends.length) continue;
-        final progress = syncedLyricSegmentProgress(
-          position: position,
-          start: starts[index],
-          end: ends[index],
-        );
-        if (progress <= 0 || progress >= 1) continue;
-        final path = Path();
-        for (final box in segmentBoxes[index]) {
-          if (box.width > 0) path.addRect(box);
-        }
-        final bounds = path.getBounds();
-        if (bounds.isEmpty) continue;
-        final settled = Curves.easeOutCubic.transform(1 - progress);
-        final scale = animationStyle == 'spring_pop'
-            ? 1 +
-                  0.22 *
-                      math.sin(progress * math.pi * 3) *
-                      math.exp(-progress * 6)
-            : 1 + 0.035 * settled;
-        final lift = animationStyle == 'float_lift' ? settled * 4 : 0;
+      canvas.save();
+      canvas.translate(bounds.center.dx, bounds.center.dy - wordLift);
+      canvas.scale(scale);
+      canvas.translate(-bounds.center.dx, -bounds.center.dy);
+
+      if (_glowLayers.isNotEmpty && glowPainter != null && glowStrength > 0.01) {
+        _paintGlowLayers(canvas, path, glowStrength);
+      }
+
+      if (isSoftBloom) {
+        final alpha = Curves.easeOutCubic.transform(progress);
         canvas.save();
-        canvas.translate(bounds.center.dx, bounds.center.dy - lift);
-        canvas.scale(scale);
-        canvas.translate(-bounds.center.dx, -bounds.center.dy);
-        canvas.clipPath(path, doAntiAlias: false);
+        canvas.clipPath(path);
+        pendingPainter.paint(canvas, Offset.zero);
+        canvas.saveLayer(
+          bounds,
+          Paint()..color = Colors.white.withValues(alpha: alpha),
+        );
         highlightedPainter.paint(canvas, Offset.zero);
         canvas.restore();
+        canvas.restore();
+      } else if (isFocus) {
+        final sigma = lyricsFocusSharpenSigma(progress);
+        final alpha = Curves.easeOutCubic.transform(progress);
+        canvas.save();
+        if (sigma > 0.02) {
+          canvas.saveLayer(
+            bounds.inflate(sigma * 3.0 + 2.0),
+            Paint()..imageFilter = ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+          );
+        }
+        canvas.clipPath(path);
+        pendingPainter.paint(canvas, Offset.zero);
+        canvas.saveLayer(
+          bounds,
+          Paint()..color = Colors.white.withValues(alpha: alpha),
+        );
+        highlightedPainter.paint(canvas, Offset.zero);
+        canvas.restore();
+        if (sigma > 0.02) canvas.restore();
+        canvas.restore();
+      } else {
+        // Spring Pop / Float & Lift: clean single-pass feathered sweep inside
+        // the transformed coordinate space.
+        final directions = index < segmentDirections.length
+            ? segmentDirections[index]
+            : const <TextDirection>[];
+        final totalWidth = boxes.fold<double>(0, (sum, b) => sum + b.width);
+        var consumed = 0.0;
+        canvas.save();
+        canvas.clipPath(path);
+        pendingPainter.paint(canvas, Offset.zero);
+        for (var boxIndex = 0; boxIndex < boxes.length; boxIndex++) {
+          final box = boxes[boxIndex];
+          if (box.width <= 0) continue;
+          final rtl =
+              boxIndex < directions.length &&
+              directions[boxIndex] == TextDirection.rtl;
+          final revealWidth = totalWidth * progress - consumed;
+          final feather = (totalWidth * 0.28).clamp(6.0, 18.0);
+          final boundary = rtl
+              ? box.right - revealWidth
+              : box.left + revealWidth;
+          final solidRect = rtl
+              ? Rect.fromLTRB(
+                  boundary.clamp(box.left, box.right),
+                  box.top,
+                  box.right,
+                  box.bottom,
+                )
+              : Rect.fromLTRB(
+                  box.left,
+                  box.top,
+                  boundary.clamp(box.left, box.right),
+                  box.bottom,
+                );
+          if (solidRect.width > 0) {
+            canvas.save();
+            canvas.clipRect(solidRect);
+            highlightedPainter.paint(canvas, Offset.zero);
+            canvas.restore();
+          }
+          final shaderRect = rtl
+              ? Rect.fromLTRB(boundary - feather, box.top, boundary, box.bottom)
+              : Rect.fromLTRB(boundary, box.top, boundary + feather, box.bottom);
+          final featherRect =
+              (rtl
+                      ? Rect.fromLTRB(
+                          shaderRect.left,
+                          box.top,
+                          boundary + 0.5,
+                          box.bottom,
+                        )
+                      : Rect.fromLTRB(
+                          boundary - 0.5,
+                          box.top,
+                          shaderRect.right,
+                          box.bottom,
+                        ))
+                  .intersect(box);
+          if (featherRect.width > 0 && featherRect.height > 0) {
+            canvas.save();
+            canvas.clipRect(featherRect);
+            canvas.saveLayer(featherRect, _layerPaint);
+            highlightedPainter.paint(canvas, Offset.zero);
+            canvas.drawRect(
+              featherRect,
+              Paint()
+                ..blendMode = BlendMode.dstIn
+                ..shader = LinearGradient(
+                  colors: rtl
+                      ? const [Colors.transparent, Colors.white]
+                      : const [Colors.white, Colors.transparent],
+                ).createShader(shaderRect),
+            );
+            canvas.restore();
+            canvas.restore();
+          }
+          consumed += box.width;
+        }
+        canvas.restore();
       }
+
+      canvas.restore();
     }
+  }
+
+  void _paintGlowLayers(
+    Canvas canvas,
+    Path clip,
+    double strength, {
+    double lift = 0,
+  }) {
+    final painter = glowPainter;
+    if (painter == null || _glowLayers.isEmpty || strength <= 0.01) return;
+    final baseBounds = clip.getBounds();
+    if (baseBounds.isEmpty) return;
+    canvas.save();
+    if (lift != 0) canvas.translate(0, -lift);
+    // Paint outer-to-inner for a smooth, natural luminous falloff.
+    for (var i = _glowLayers.length - 1; i >= 0; i--) {
+      final layer = _glowLayers[i];
+      final layerAlpha = (layer.alpha * strength).clamp(0.0, 1.0);
+      if (layerAlpha <= 0.005) continue;
+      final bounds = baseBounds.inflate(layer.sigma * 3.0 + 4.0);
+      canvas.saveLayer(
+        bounds,
+        Paint()
+          ..color = Colors.white.withValues(alpha: layerAlpha)
+          ..imageFilter = layer.filter,
+      );
+      canvas.clipPath(clip, doAntiAlias: false);
+      painter.paint(canvas, Offset.zero);
+      canvas.restore();
+    }
+    canvas.restore();
   }
 
   void _paintLiftedText(
@@ -1073,12 +1296,15 @@ class _TimedLyricSweepPainter extends CustomPainter {
         oldDelegate.ends != ends ||
         oldDelegate.currentPosition != currentPosition ||
         oldDelegate.highlightLift != highlightLift ||
+        oldDelegate.decorativeMotion != decorativeMotion ||
         oldDelegate.glowSigma != glowSigma ||
+        oldDelegate.glowSpec.intensity != glowSpec.intensity ||
         oldDelegate.animationStyle != animationStyle ||
         oldDelegate.glowColor != glowColor ||
         oldDelegate.glowOpacity != glowOpacity ||
         oldDelegate.sweepAccentColor != sweepAccentColor ||
         oldDelegate.pendingPainter != pendingPainter ||
-        oldDelegate.highlightedPainter != highlightedPainter;
+        oldDelegate.highlightedPainter != highlightedPainter ||
+        oldDelegate.glowPainter != glowPainter;
   }
 }

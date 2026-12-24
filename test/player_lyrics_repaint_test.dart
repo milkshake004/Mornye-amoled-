@@ -529,7 +529,7 @@ void main() {
 
   for (final mornye in [false, true]) {
     testWidgets(
-      'sung words rise in both styles, glow only in Mornye ($mornye)',
+      'sung words rise in both styles, glow stays off by default ($mornye)',
       (tester) async {
         final playback = StreamController<PlaybackState>.broadcast();
         final preview = ValueNotifier<Duration?>(null);
@@ -573,7 +573,7 @@ void main() {
         expect(painter.highlightLift as double, greaterThan(0));
         // ignore: avoid_dynamic_calls
         final glow = painter.glowSigma as double;
-        expect(glow, mornye ? greaterThan(0) : 0);
+        expect(glow, 0);
 
         // The sung word stands above the waiting one.
         final size = tester.getSize(_paint);
