@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'dart:ui' show BoxHeightStyle, ImageFilter;
 
 import 'package:audio_service/audio_service.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/services.dart' show HapticFeedback;
@@ -29,6 +28,7 @@ import 'package:mornye/providers/song_lyrics_offset_provider.dart';
 import 'package:mornye/providers/theme_provider.dart';
 import 'package:mornye/theme/app_motion.dart';
 import 'package:mornye/theme/app_tokens.dart';
+import 'package:mornye/theme/cover_palette.dart';
 import 'package:mornye/theme/mornye_theme.dart';
 import 'package:mornye/utils/desktop_platform.dart';
 import 'package:mornye/utils/lyrics_parser.dart';
@@ -41,6 +41,7 @@ import 'package:mornye/widgets/lyric_blur.dart';
 import 'package:mornye/widgets/lyric_supplement_transition.dart';
 import 'package:mornye/widgets/lyric_scroll_motion.dart';
 import 'package:mornye/widgets/lyric_gap_indicator.dart';
+import 'package:mornye/widgets/lyrics_visual_style.dart';
 import 'package:mornye/widgets/mornye_player_slider.dart';
 import 'package:mornye/widgets/lyrics_text_scale.dart';
 import 'package:mornye/widgets/tv_navigation.dart';
@@ -124,6 +125,7 @@ class LyricsVisualOptions {
     this.fontWeight = 700,
     this.glowLevel = 'off',
     this.glowColor = 'white',
+    this.artworkAccentColor,
     this.googleFont = false,
   });
 
@@ -133,14 +135,17 @@ class LyricsVisualOptions {
   final int fontWeight;
   final String glowLevel;
   final String glowColor;
+  final Color? artworkAccentColor;
   final bool googleFont;
 
-  double get glowIntensity => switch (glowLevel) {
-    'subtle' => 0.22,
-    'medium' => 0.42,
-    'strong' => 0.68,
-    _ => 0,
-  };
+  LyricsGlowSpec get glowSpec => LyricsGlowSpec.of(glowLevel);
+
+  double get glowIntensity => glowSpec.intensity;
+
+  Color get resolvedGlowColor => resolveLyricsGlowColor(
+    mode: glowColor,
+    artworkAccentColor: artworkAccentColor,
+  );
 
   static LyricsVisualOptions of(BuildContext context) =>
       context
@@ -165,24 +170,22 @@ class _LyricsVisualOptionsScope extends InheritedWidget {
       options.fontWeight != oldWidget.options.fontWeight ||
       options.glowLevel != oldWidget.options.glowLevel ||
       options.glowColor != oldWidget.options.glowColor ||
+      options.artworkAccentColor != oldWidget.options.artworkAccentColor ||
       options.googleFont != oldWidget.options.googleFont;
 }
 
 TextStyle _withLyricsFont(BuildContext context, TextStyle style) {
   final options = LyricsVisualOptions.of(context);
-  if (options.fontFamily == null) return style;
-  return options.googleFont
-      ? GoogleFonts.getFont(options.fontFamily!, textStyle: style)
-      : style.copyWith(fontFamily: options.fontFamily);
-}
-
-FontWeight _lyricsWeight(BuildContext context) {
-  final weight = LyricsVisualOptions.of(context).fontWeight;
-  return FontWeight.values.firstWhere(
-    (candidate) => candidate.value == weight,
-    orElse: () => FontWeight.w700,
+  return applyLyricsFont(
+    style,
+    fontFamily: options.fontFamily,
+    googleFont: options.googleFont,
+    fontWeight: style.fontWeight ?? _lyricsWeight(context),
   );
 }
+
+FontWeight _lyricsWeight(BuildContext context) =>
+    lyricsFontWeightFromInt(LyricsVisualOptions.of(context).fontWeight);
 
 class SyncedLyricsView extends ConsumerStatefulWidget {
   final ParsedLyrics lyrics;
@@ -1196,46 +1199,60 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
     final customFont = visualSettings.$3 == 'custom'
         ? ref.watch(lyricsCustomFontFamilyProvider).asData?.value
         : null;
+    final artUri = visualSettings.$6 == 'accent'
+        ? ref.watch(
+            currentMediaItemProvider.select(
+              (item) => item.value?.artUri?.toString(),
+            ),
+          )
+        : null;
     final fontFamily = switch (visualSettings.$3) {
       'system' => null,
       'custom' => customFont,
       final family => family,
     };
-    final visualOptions = LyricsVisualOptions(
-      layoutStyle: visualSettings.$1,
-      wordAnimationStyle: visualSettings.$2,
-      fontFamily: fontFamily,
-      fontWeight: visualSettings.$4,
-      glowLevel: visualSettings.$5,
-      glowColor: visualSettings.$6,
-      googleFont:
-          visualSettings.$3 != 'system' &&
-          visualSettings.$3 != 'custom' &&
-          visualSettings.$3 != 'Inter',
-    );
-    return _LyricsVisualOptionsScope(
-      options: visualOptions,
-      child: LyricsTextScale(
-        child: TweenAnimationBuilder<Offset>(
-          tween: Tween(
-            end: Offset(
-              widget.showPronunciation ? 1 : 0,
-              widget.showTranslation ? 1 : 0,
+    final isGoogleFont =
+        visualSettings.$3 != 'system' &&
+        visualSettings.$3 != 'custom' &&
+        visualSettings.$3 != 'Inter';
+    return CoverSourceColorBuilder(
+      imageSource: artUri,
+      builder: (context, sourceColor) {
+        final visualOptions = LyricsVisualOptions(
+          layoutStyle: visualSettings.$1,
+          wordAnimationStyle: visualSettings.$2,
+          fontFamily: fontFamily,
+          fontWeight: visualSettings.$4,
+          glowLevel: visualSettings.$5,
+          glowColor: visualSettings.$6,
+          artworkAccentColor: sourceColor,
+          googleFont: isGoogleFont,
+        );
+        return _LyricsVisualOptionsScope(
+          options: visualOptions,
+          child: LyricsTextScale(
+            child: TweenAnimationBuilder<Offset>(
+              tween: Tween(
+                end: Offset(
+                  widget.showPronunciation ? 1 : 0,
+                  widget.showTranslation ? 1 : 0,
+                ),
+              ),
+              duration: supplements.duration,
+              curve: supplements.curve,
+              builder: (context, visibility, _) => _buildLyrics(
+                context,
+                Offset(visibility.dx.clamp(0, 1), visibility.dy.clamp(0, 1)),
+                loading: loading,
+                mornye: mornye,
+                highContrast: highContrast,
+                blurStrength: blurStrength,
+                blurLyrics: blurLyrics,
+              ),
             ),
           ),
-          duration: supplements.duration,
-          curve: supplements.curve,
-          builder: (context, visibility, _) => _buildLyrics(
-            context,
-            Offset(visibility.dx.clamp(0, 1), visibility.dy.clamp(0, 1)),
-            loading: loading,
-            mornye: mornye,
-            highContrast: highContrast,
-            blurStrength: blurStrength,
-            blurLyrics: blurLyrics,
-          ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -1417,6 +1434,7 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
             visualOptions.fontWeight,
             visualOptions.glowLevel,
             visualOptions.glowColor,
+            visualOptions.artworkAccentColor,
           );
           if (_rowsDirty || rowInputs != _rowInputs) {
             _rowsDirty = false;
@@ -1607,6 +1625,10 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
                   lineDirection,
                   _pronunciationLayouts[index],
                   _primaryLyricStyle(context, background: line.isBackground),
+                  visualOptions.wordAnimationStyle,
+                  visualOptions.glowLevel,
+                  visualOptions.glowColor,
+                  visualOptions.artworkAccentColor,
                 );
                 content = TweenAnimationBuilder<double>(
                   tween: Tween(end: sigma),

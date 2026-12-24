@@ -10,15 +10,10 @@ Iterable<(String, TextStyle, List<LyricWord>, bool)> _lyricSupplements(
     (line.translation, true),
   ]) {
     if (text == null || text.trim().isEmpty) continue;
-    final selectedWeight = _lyricsWeight(context).value;
-    final supportWeight = selectedWeight == FontWeight.w700.value
-        ? context.isMornye
-              ? (translation ? FontWeight.w600 : FontWeight.w700)
-              : FontWeight.w500
-        : FontWeight.values.firstWhere(
-            (weight) => weight.value == (selectedWeight - 100).clamp(300, 800),
-            orElse: () => FontWeight.w500,
-          );
+    final supportWeight = lyricsSupplementFontWeight(
+      _lyricsWeight(context),
+      translation: translation,
+    );
     yield (
       text,
       _withLyricsFont(
@@ -60,20 +55,7 @@ TextStyle _primaryLyricStyle(BuildContext context, {bool background = false}) =>
 
 List<Shadow>? _activeLyricShadows(BuildContext context) {
   final options = LyricsVisualOptions.of(context);
-  if (options.glowIntensity == 0) return null;
-  final color = options.glowColor == 'accent'
-      ? Theme.of(context).colorScheme.primary
-      : Theme.of(context).colorScheme.onSurface;
-  return [
-    Shadow(
-      color: color.withValues(alpha: options.glowIntensity * 0.75),
-      blurRadius: 18 * options.glowIntensity,
-    ),
-    Shadow(
-      color: color.withValues(alpha: options.glowIntensity * 0.35),
-      blurRadius: 36 * options.glowIntensity,
-    ),
-  ];
+  return options.glowSpec.shadowsFor(options.resolvedGlowColor);
 }
 
 TextAlign _lyricTextAlign(BuildContext context, LyricLine line) {

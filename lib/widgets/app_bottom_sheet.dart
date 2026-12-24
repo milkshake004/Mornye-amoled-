@@ -669,12 +669,21 @@ Future<T?> showAppScrollableBottomSheet<T>({
 
 /// One row of [showAppChoiceSheet].
 class AppChoice<T> {
-  const AppChoice(this.value, this.icon, this.title, {this.subtitle});
+  const AppChoice(
+    this.value,
+    this.icon,
+    this.title, {
+    this.subtitle,
+    this.iconColor,
+    this.leading,
+  });
 
   final T value;
   final IconData icon;
   final String title;
   final String? subtitle;
+  final Color? iconColor;
+  final Widget? leading;
 }
 
 /// A single-choice sheet: tapping a row reports its value through
@@ -751,7 +760,9 @@ class _AppChoiceSheetBodyState<T> extends State<_AppChoiceSheetBody<T>>
           children: [
             for (final choice in widget.choices)
               AppSheetOption.choice(
-                leading: AppIcon(choice.icon),
+                leading:
+                    choice.leading ??
+                    AppIcon(choice.icon, color: choice.iconColor),
                 title: Text(choice.title),
                 subtitle: choice.subtitle == null
                     ? null
