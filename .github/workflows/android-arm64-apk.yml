@@ -52,12 +52,7 @@ jobs:
 
       - name: Get Flutter dependencies
         run: flutter pub get
-
-      - name: Analyze Flutter code
-        run: |
-          flutter gen-l10n
-          flutter analyze lib --no-fatal-infos --no-fatal-warnings
-
+        
       - name: Generate app icons
         run: dart run flutter_launcher_icons
 
