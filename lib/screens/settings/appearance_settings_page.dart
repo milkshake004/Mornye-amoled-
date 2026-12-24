@@ -201,18 +201,22 @@ class AppearanceSettingsPage extends ConsumerWidget {
               title: context.l10n.appearanceStyle,
               children: [
                 for (final style in AppThemeStyle.values)
-                  // The standard row, so the pair lines up with every other
+                  // The standard row, so the options line up with every other
                   // Settings row.
                   SettingsItem(
-                    title: style == AppThemeStyle.mornye
-                        ? 'Mornye'
-                        : 'Material',
+                    title: switch (style) {
+                      AppThemeStyle.material => 'Material',
+                      AppThemeStyle.mornye => 'Mornye',
+                      AppThemeStyle.mochy => 'Mochy',
+                    },
                     titleTrailing: style == AppThemeStyle.mornye
                         ? const BetaBadge()
                         : null,
-                    icon: style == AppThemeStyle.mornye
-                        ? Icons.music_note_outlined
-                        : Icons.palette_outlined,
+                    icon: switch (style) {
+                      AppThemeStyle.material => Icons.palette_outlined,
+                      AppThemeStyle.mornye => Icons.music_note_outlined,
+                      AppThemeStyle.mochy => Icons.layers_outlined,
+                    },
                     trailing: SettingsChoiceMark(
                       selected: themeSettings.style == style,
                     ),
@@ -524,13 +528,19 @@ class _AppearancePhonePageState extends ConsumerState<_AppearancePhonePage> {
           children: [
             for (final style in AppThemeStyle.values)
               SettingsItem(
-                title: style == AppThemeStyle.mornye ? 'Mornye' : 'Material',
+                title: switch (style) {
+                  AppThemeStyle.material => 'Material',
+                  AppThemeStyle.mornye => 'Mornye',
+                  AppThemeStyle.mochy => 'Mochy',
+                },
                 titleTrailing: style == AppThemeStyle.mornye
                     ? const BetaBadge()
                     : null,
-                icon: style == AppThemeStyle.mornye
-                    ? Icons.music_note_outlined
-                    : Icons.palette_outlined,
+                icon: switch (style) {
+                  AppThemeStyle.material => Icons.palette_outlined,
+                  AppThemeStyle.mornye => Icons.music_note_outlined,
+                  AppThemeStyle.mochy => Icons.layers_outlined,
+                },
                 trailing: SettingsChoiceMark(
                   selected: theme.style == style,
                   icon: Icons.check_circle,

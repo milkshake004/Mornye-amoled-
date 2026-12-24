@@ -5,6 +5,7 @@ import 'package:mornye/providers/theme_provider.dart';
 import 'package:mornye/providers/custom_font_provider.dart';
 import 'package:mornye/theme/app_theme.dart';
 import 'package:mornye/models/theme_settings.dart';
+import 'package:mornye/theme/mochy_theme.dart';
 import 'package:mornye/theme/mornye_theme.dart';
 import 'package:mornye/utils/desktop_platform.dart';
 
@@ -125,6 +126,13 @@ class DynamicColorWrapper extends ConsumerWidget {
           themeSettings.style == AppThemeStyle.material &&
           themeSettings.useDynamicColor,
       builder: (lightDynamic, darkDynamic) {
+        if (themeSettings.style == AppThemeStyle.mochy) {
+          final mochy = MochyTheme.build(
+            useSystemFont: themeSettings.useSystemFont,
+            fontFamily: fontFamily,
+          );
+          return builder(mochy, mochy, ThemeMode.dark);
+        }
         if (themeSettings.style == AppThemeStyle.mornye) {
           return builder(
             MornyeTheme.build(
