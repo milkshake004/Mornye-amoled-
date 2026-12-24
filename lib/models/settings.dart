@@ -201,6 +201,46 @@ String lyricsTranslationSaveToFromJson(Object? value) =>
     ? lyricsTranslationSaveToMlrc
     : lyricsTranslationSaveToSongFile;
 
+const lyricsLayoutStyles = ['default', 'apple', 'centered', 'minimal'];
+const lyricsWordAnimationStyles = [
+  'default',
+  'fluid_sweep',
+  'spring_pop',
+  'float_lift',
+  'soft_bloom',
+  'focus_sharpen',
+];
+const lyricsFontFamilies = [
+  'system',
+  'Inter',
+  'Outfit',
+  'Plus Jakarta Sans',
+  'Playfair Display',
+  'Space Grotesk',
+  'JetBrains Mono',
+  'custom',
+];
+const lyricsFontWeights = [400, 500, 600, 700, 800];
+const lyricsGlowLevels = ['off', 'subtle', 'medium', 'strong'];
+
+String lyricsLayoutStyleFromJson(Object? value) =>
+    lyricsLayoutStyles.contains(value) ? value! as String : 'default';
+
+String lyricsWordAnimationStyleFromJson(Object? value) =>
+    lyricsWordAnimationStyles.contains(value) ? value! as String : 'default';
+
+String lyricsFontFamilyFromJson(Object? value) =>
+    lyricsFontFamilies.contains(value) ? value! as String : 'system';
+
+int lyricsFontWeightFromJson(Object? value) =>
+    value is int && lyricsFontWeights.contains(value) ? value : 700;
+
+String lyricsGlowLevelFromJson(Object? value) =>
+    lyricsGlowLevels.contains(value) ? value! as String : 'off';
+
+String lyricsGlowColorFromJson(Object? value) =>
+    value == 'accent' ? 'accent' : 'white';
+
 /// Offline romanization starts as the AI romanization switch was, so a
 /// user who turned that off is not shown romanization they did not want.
 Object? readLyricsRomanize(Map<dynamic, dynamic> json, String key) =>
@@ -719,6 +759,20 @@ class AppSettings {
 
   /// Align AI translations and readings to sung words instead of whole lines.
   final bool lyricsAiWordSync;
+  @JsonKey(fromJson: lyricsLayoutStyleFromJson)
+  final String lyricsLayoutStyle;
+  @JsonKey(fromJson: lyricsWordAnimationStyleFromJson)
+  final String lyricsWordAnimationStyle;
+  @JsonKey(fromJson: lyricsFontFamilyFromJson)
+  final String lyricsFontFamily;
+  @JsonKey(fromJson: lyricsFontWeightFromJson)
+  final int lyricsFontWeight;
+  final String lyricsCustomFontId;
+  final String lyricsCustomFontName;
+  @JsonKey(fromJson: lyricsGlowLevelFromJson)
+  final String lyricsGlowLevel;
+  @JsonKey(fromJson: lyricsGlowColorFromJson)
+  final String lyricsGlowColor;
 
   /// Where saved lyrics translations go: [lyricsTranslationSaveToSongFile],
   /// the song's own lyrics where they can carry them, or
@@ -967,6 +1021,14 @@ class AppSettings {
     this.lyricsRomanize = true,
     this.lyricsRomanizedMainLine = false,
     this.lyricsAiWordSync = false,
+    this.lyricsLayoutStyle = 'default',
+    this.lyricsWordAnimationStyle = 'default',
+    this.lyricsFontFamily = 'system',
+    this.lyricsFontWeight = 700,
+    this.lyricsCustomFontId = '',
+    this.lyricsCustomFontName = '',
+    this.lyricsGlowLevel = 'off',
+    this.lyricsGlowColor = 'white',
     this.lyricsTranslationSaveTo = lyricsTranslationSaveToSongFile,
     this.lyricsTranslationAutoSave = false,
     this.lyricsTranslateDownloads = false,
@@ -1220,6 +1282,14 @@ class AppSettings {
     bool? lyricsRomanize,
     bool? lyricsRomanizedMainLine,
     bool? lyricsAiWordSync,
+    String? lyricsLayoutStyle,
+    String? lyricsWordAnimationStyle,
+    String? lyricsFontFamily,
+    int? lyricsFontWeight,
+    String? lyricsCustomFontId,
+    String? lyricsCustomFontName,
+    String? lyricsGlowLevel,
+    String? lyricsGlowColor,
     String? lyricsTranslationSaveTo,
     bool? lyricsTranslationAutoSave,
     bool? lyricsTranslateDownloads,
@@ -1508,6 +1578,26 @@ class AppSettings {
       lyricsRomanizedMainLine:
           lyricsRomanizedMainLine ?? this.lyricsRomanizedMainLine,
       lyricsAiWordSync: lyricsAiWordSync ?? this.lyricsAiWordSync,
+      lyricsLayoutStyle: lyricsLayoutStyle == null
+          ? this.lyricsLayoutStyle
+          : lyricsLayoutStyleFromJson(lyricsLayoutStyle),
+      lyricsWordAnimationStyle: lyricsWordAnimationStyle == null
+          ? this.lyricsWordAnimationStyle
+          : lyricsWordAnimationStyleFromJson(lyricsWordAnimationStyle),
+      lyricsFontFamily: lyricsFontFamily == null
+          ? this.lyricsFontFamily
+          : lyricsFontFamilyFromJson(lyricsFontFamily),
+      lyricsFontWeight: lyricsFontWeight == null
+          ? this.lyricsFontWeight
+          : lyricsFontWeightFromJson(lyricsFontWeight),
+      lyricsCustomFontId: lyricsCustomFontId ?? this.lyricsCustomFontId,
+      lyricsCustomFontName: lyricsCustomFontName ?? this.lyricsCustomFontName,
+      lyricsGlowLevel: lyricsGlowLevel == null
+          ? this.lyricsGlowLevel
+          : lyricsGlowLevelFromJson(lyricsGlowLevel),
+      lyricsGlowColor: lyricsGlowColor == null
+          ? this.lyricsGlowColor
+          : lyricsGlowColorFromJson(lyricsGlowColor),
       lyricsTranslationSaveTo:
           lyricsTranslationSaveTo ?? this.lyricsTranslationSaveTo,
       lyricsTranslationAutoSave:

@@ -1134,6 +1134,38 @@ class SettingsNotifier extends Notifier<AppSettings> {
   void setLyricsAiWordSync(bool enabled) =>
       _commit(state.copyWith(lyricsAiWordSync: enabled));
 
+  void setLyricsLayoutStyle(String style) => _commit(
+    state.copyWith(lyricsLayoutStyle: lyricsLayoutStyleFromJson(style)),
+  );
+
+  void setLyricsWordAnimationStyle(String style) => _commit(
+    state.copyWith(
+      lyricsWordAnimationStyle: lyricsWordAnimationStyleFromJson(style),
+    ),
+  );
+
+  void setLyricsFontFamily(String family) => _commit(
+    state.copyWith(lyricsFontFamily: lyricsFontFamilyFromJson(family)),
+  );
+
+  void setLyricsFontWeight(int weight) => _commit(
+    state.copyWith(lyricsFontWeight: lyricsFontWeightFromJson(weight)),
+  );
+
+  void setLyricsCustomFont(String id, String name) => _commit(
+    state.copyWith(
+      lyricsCustomFontId: id,
+      lyricsCustomFontName: name,
+      lyricsFontFamily: id.isEmpty ? 'system' : 'custom',
+    ),
+  );
+
+  void setLyricsGlowLevel(String level) =>
+      _commit(state.copyWith(lyricsGlowLevel: lyricsGlowLevelFromJson(level)));
+
+  void setLyricsGlowColor(String color) =>
+      _commit(state.copyWith(lyricsGlowColor: lyricsGlowColorFromJson(color)));
+
   void setLyricsTranslationSaveTo(String target) => _commit(
     state.copyWith(
       lyricsTranslationSaveTo: lyricsTranslationSaveToFromJson(target),

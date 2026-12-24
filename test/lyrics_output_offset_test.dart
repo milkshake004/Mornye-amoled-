@@ -23,6 +23,7 @@ import 'package:mornye/services/lyrics_output.dart';
 import 'package:mornye/services/playback_automation.dart';
 import 'package:mornye/theme/app_theme.dart';
 import 'package:mornye/widgets/app_slider.dart';
+import 'package:mornye/widgets/lyrics_visual_settings.dart';
 import 'package:mornye/widgets/lyrics_size_setting.dart';
 
 import 'support/tooltip_finder.dart';
@@ -360,6 +361,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         initialSettingsProvider.overrideWithValue(const AppSettings()),
+        lyricsPreviewAnimationProvider.overrideWithValue(false),
         extensionProvider.overrideWith(_Extensions.new),
         lyricsOutputSourceProvider.overrideWithValue(ValueNotifier(_car)),
       ],

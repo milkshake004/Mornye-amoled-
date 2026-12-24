@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:math' as math;
 import 'dart:ui' show BoxHeightStyle, ImageFilter;
 
 import 'package:audio_service/audio_service.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/services.dart' show HapticFeedback;
@@ -19,8 +21,10 @@ import 'package:flutter/rendering.dart'
         SliverConstraints;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mornye/l10n/l10n.dart';
+import 'package:mornye/providers/custom_font_provider.dart';
 import 'package:mornye/providers/music_player_provider.dart';
 import 'package:mornye/providers/runtime_profile_provider.dart';
+import 'package:mornye/providers/settings_provider.dart';
 import 'package:mornye/providers/song_lyrics_offset_provider.dart';
 import 'package:mornye/providers/theme_provider.dart';
 import 'package:mornye/theme/app_motion.dart';
@@ -111,6 +115,74 @@ Color _mornyeLyricInk(ColorScheme colorScheme) =>
     colorScheme.brightness == Brightness.light
     ? colorScheme.onSurface
     : Colors.white;
+
+class LyricsVisualOptions {
+  const LyricsVisualOptions({
+    this.layoutStyle = 'default',
+    this.wordAnimationStyle = 'default',
+    this.fontFamily,
+    this.fontWeight = 700,
+    this.glowLevel = 'off',
+    this.glowColor = 'white',
+    this.googleFont = false,
+  });
+
+  final String layoutStyle;
+  final String wordAnimationStyle;
+  final String? fontFamily;
+  final int fontWeight;
+  final String glowLevel;
+  final String glowColor;
+  final bool googleFont;
+
+  double get glowIntensity => switch (glowLevel) {
+    'subtle' => 0.22,
+    'medium' => 0.42,
+    'strong' => 0.68,
+    _ => 0,
+  };
+
+  static LyricsVisualOptions of(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_LyricsVisualOptionsScope>()
+          ?.options ??
+      const LyricsVisualOptions();
+}
+
+class _LyricsVisualOptionsScope extends InheritedWidget {
+  const _LyricsVisualOptionsScope({
+    required this.options,
+    required super.child,
+  });
+
+  final LyricsVisualOptions options;
+
+  @override
+  bool updateShouldNotify(_LyricsVisualOptionsScope oldWidget) =>
+      options.layoutStyle != oldWidget.options.layoutStyle ||
+      options.wordAnimationStyle != oldWidget.options.wordAnimationStyle ||
+      options.fontFamily != oldWidget.options.fontFamily ||
+      options.fontWeight != oldWidget.options.fontWeight ||
+      options.glowLevel != oldWidget.options.glowLevel ||
+      options.glowColor != oldWidget.options.glowColor ||
+      options.googleFont != oldWidget.options.googleFont;
+}
+
+TextStyle _withLyricsFont(BuildContext context, TextStyle style) {
+  final options = LyricsVisualOptions.of(context);
+  if (options.fontFamily == null) return style;
+  return options.googleFont
+      ? GoogleFonts.getFont(options.fontFamily!, textStyle: style)
+      : style.copyWith(fontFamily: options.fontFamily);
+}
+
+FontWeight _lyricsWeight(BuildContext context) {
+  final weight = LyricsVisualOptions.of(context).fontWeight;
+  return FontWeight.values.firstWhere(
+    (candidate) => candidate.value == weight,
+    orElse: () => FontWeight.w700,
+  );
+}
 
 class SyncedLyricsView extends ConsumerStatefulWidget {
   final ParsedLyrics lyrics;
@@ -479,7 +551,10 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
     );
     _lineDirections = lyricLineDirections(_lines.map((line) => line.text));
     _wordTimed = _lines.any(
-      (line) => line.hasWordTiming || line.romanizationWords.isNotEmpty,
+      (line) =>
+          line.hasWordTiming ||
+          line.romanizationWords.isNotEmpty ||
+          line.translationWords.isNotEmpty,
     );
     _timeline = LyricTimelineIndex(_lines);
     _rowReveal.stop();
@@ -1106,24 +1181,59 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
       const AppMotionSpec(Duration.zero, Curves.linear),
       mornye: MornyeMotion.standard,
     );
-    return LyricsTextScale(
-      child: TweenAnimationBuilder<Offset>(
-        tween: Tween(
-          end: Offset(
-            widget.showPronunciation ? 1 : 0,
-            widget.showTranslation ? 1 : 0,
-          ),
+    final visualSettings = ref.watch(
+      settingsProvider.select(
+        (settings) => (
+          settings.lyricsLayoutStyle,
+          settings.lyricsWordAnimationStyle,
+          settings.lyricsFontFamily,
+          settings.lyricsFontWeight,
+          settings.lyricsGlowLevel,
+          settings.lyricsGlowColor,
         ),
-        duration: supplements.duration,
-        curve: supplements.curve,
-        builder: (context, visibility, _) => _buildLyrics(
-          context,
-          Offset(visibility.dx.clamp(0, 1), visibility.dy.clamp(0, 1)),
-          loading: loading,
-          mornye: mornye,
-          highContrast: highContrast,
-          blurStrength: blurStrength,
-          blurLyrics: blurLyrics,
+      ),
+    );
+    final customFont = visualSettings.$3 == 'custom'
+        ? ref.watch(lyricsCustomFontFamilyProvider).asData?.value
+        : null;
+    final fontFamily = switch (visualSettings.$3) {
+      'system' => null,
+      'custom' => customFont,
+      final family => family,
+    };
+    final visualOptions = LyricsVisualOptions(
+      layoutStyle: visualSettings.$1,
+      wordAnimationStyle: visualSettings.$2,
+      fontFamily: fontFamily,
+      fontWeight: visualSettings.$4,
+      glowLevel: visualSettings.$5,
+      glowColor: visualSettings.$6,
+      googleFont:
+          visualSettings.$3 != 'system' &&
+          visualSettings.$3 != 'custom' &&
+          visualSettings.$3 != 'Inter',
+    );
+    return _LyricsVisualOptionsScope(
+      options: visualOptions,
+      child: LyricsTextScale(
+        child: TweenAnimationBuilder<Offset>(
+          tween: Tween(
+            end: Offset(
+              widget.showPronunciation ? 1 : 0,
+              widget.showTranslation ? 1 : 0,
+            ),
+          ),
+          duration: supplements.duration,
+          curve: supplements.curve,
+          builder: (context, visibility, _) => _buildLyrics(
+            context,
+            Offset(visibility.dx.clamp(0, 1), visibility.dy.clamp(0, 1)),
+            loading: loading,
+            mornye: mornye,
+            highContrast: highContrast,
+            blurStrength: blurStrength,
+            blurLyrics: blurLyrics,
+          ),
         ),
       ),
     );
@@ -1141,6 +1251,7 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
     final lines = _lines;
     final active = _active;
     final rowVisibility = _rowVisibility;
+    final visualOptions = LyricsVisualOptions.of(context);
     // Line emphasis eases over most of the scroll, so the new line brightens
     // as it arrives instead of switching ahead of the movement.
     final motion = MediaQuery.disableAnimationsOf(context)
@@ -1192,7 +1303,7 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
           final lyricScale = mornye && layoutWidth > 0
               ? contentWidth / layoutWidth
               : 1.0;
-          if (mornye) {
+          if (mornye || visualOptions.layoutStyle == 'apple') {
             final previousExtents = _lineExtents;
             final previousScrollAnchor =
                 previousExtents != null && _scroll.hasClients
@@ -1300,6 +1411,12 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
             _visible,
             _rowReveal.isAnimating,
             ambientDirection,
+            visualOptions.layoutStyle,
+            visualOptions.wordAnimationStyle,
+            visualOptions.fontFamily,
+            visualOptions.fontWeight,
+            visualOptions.glowLevel,
+            visualOptions.glowColor,
           );
           if (_rowsDirty || rowInputs != _rowInputs) {
             _rowsDirty = false;
@@ -1348,6 +1465,10 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
                   : isPast
                   ? widget.colorScheme.onSurfaceVariant.withValues(alpha: 0.5)
                   : widget.colorScheme.onSurfaceVariant.withValues(alpha: 0.8);
+              final lyricColor =
+                  visualOptions.layoutStyle == 'minimal' && !isActive
+                  ? widget.colorScheme.onSurfaceVariant.withValues(alpha: 0.42)
+                  : color;
 
               if (line.text.isEmpty) {
                 return _revealRow(
@@ -1386,7 +1507,9 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
 
               final timed =
                   isActive &&
-                  (line.hasWordTiming || line.romanizationWords.isNotEmpty);
+                  (line.hasWordTiming ||
+                      line.romanizationWords.isNotEmpty ||
+                      line.translationWords.isNotEmpty);
               Widget content;
               if (timed) {
                 content = _WordHighlightedLyricLine(
@@ -1405,10 +1528,14 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
                 content = Text(
                   line.text,
                   textAlign: textAlign,
-                  style: _primaryLyricStyle(
-                    context,
-                    background: line.isBackground,
-                  ).copyWith(color: color),
+                  style:
+                      _primaryLyricStyle(
+                        context,
+                        background: line.isBackground,
+                      ).copyWith(
+                        color: lyricColor,
+                        shadows: isActive ? _activeLyricShadows(context) : null,
+                      ),
                 );
                 content = _withLyricSupplements(
                   context,
@@ -1421,6 +1548,7 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
                       ? _pronunciationLayouts[index]
                       : null,
                   textAlign: textAlign,
+                  active: isActive,
                 );
               }
               content = AnimatedSwitcher(
@@ -1447,7 +1575,17 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
                           .abs();
                 // Nearby lines need visible defocus at the larger lyric size;
                 // progressively soften lines further from the current one.
-                final sigma = !blurLyrics || isActive || leadIndex == activeLead
+                final appleBlur =
+                    visualOptions.layoutStyle == 'apple' &&
+                    !isActive &&
+                    !highContrast;
+                final sigma = isActive
+                    ? 0.0
+                    : appleBlur
+                    ? 0.65
+                    : leadIndex == activeLead
+                    ? 0.0
+                    : !blurLyrics
                     ? 0.0
                     : blurStrength *
                           (active < 0
@@ -1515,7 +1653,13 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView>
                     child: _LyricFocusScale(
                       // Focus changes paint scale, never font metrics or
                       // wrapping shared by the plain and word-timed line.
-                      scale: isActive ? 1.0 : 0.96,
+                      scale: isActive
+                          ? visualOptions.layoutStyle == 'apple'
+                                ? 1.06
+                                : 1.0
+                          : visualOptions.layoutStyle == 'apple'
+                          ? 0.99
+                          : 0.96,
                       alignment:
                           (textAlign == TextAlign.end
                                   ? AlignmentDirectional.centerEnd
