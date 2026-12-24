@@ -1031,8 +1031,8 @@ class _TimedLyricSweepPainter extends CustomPainter {
         for (final box in segmentBoxes[index]) {
           if (box.width > 0) path.addRect(box);
         }
-        if (path.isEmpty) continue;
         final bounds = path.getBounds();
+        if (bounds.isEmpty) continue;
         final settled = Curves.easeOutCubic.transform(1 - progress);
         final scale = animationStyle == 'spring_pop'
             ? 1 +
