@@ -134,6 +134,7 @@ class DynamicColorWrapper extends ConsumerWidget {
               fontFamily: fontFamily,
               glassClarity: themeSettings.mornyeGlassClarity,
               glassOutlines: themeSettings.mornyeGlassOutlines,
+              useAmoled: themeSettings.useAmoled,
             ),
             MornyeTheme.build(
               Brightness.dark,
@@ -142,7 +143,7 @@ class DynamicColorWrapper extends ConsumerWidget {
               fontFamily: fontFamily,
               glassClarity: themeSettings.mornyeGlassClarity,
               glassOutlines: themeSettings.mornyeGlassOutlines,
-              pureBlack: themeSettings.useAmoled,
+              useAmoled: themeSettings.useAmoled,
             ),
             themeSettings.themeMode,
           );

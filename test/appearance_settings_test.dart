@@ -106,6 +106,23 @@ void main() {
     }
   });
 
+  test('Mornye AMOLED dark uses black and near-black surface tiers', () {
+    final standard = MornyeTheme.build(Brightness.dark);
+    final amoled = MornyeTheme.build(Brightness.dark, useAmoled: true);
+    expect(amoled.colorScheme.surface, Colors.black);
+    expect(amoled.colorScheme.surfaceContainerLow, const Color(0xff0d0d0f));
+    expect(amoled.colorScheme.surfaceContainerHigh, const Color(0xff141416));
+    expect(
+      amoled.colorScheme.surfaceContainerHighest,
+      const Color(0xff1f1f22),
+    );
+    expect(amoled.extension<MornyeTheme>()!.pureBlack, isTrue);
+    expect(
+      standard.colorScheme.surfaceContainerLow,
+      isNot(amoled.colorScheme.surfaceContainerLow),
+    );
+  });
+
   Future<void> openSettings(
     WidgetTester tester,
     SharedPreferences prefs, {
@@ -363,7 +380,7 @@ void main() {
     expect(DesktopSidebar.panelColor(context, null), const Color(0xff1e1e20));
   });
 
-  testWidgets('a Mornye phone has no AMOLED switch: it is black already', (
+  testWidgets('a Mornye phone can enable AMOLED dark surfaces', (
     tester,
   ) async {
     debugDesktopPlatformOverride = false;
@@ -372,8 +389,23 @@ void main() {
       kThemeStyleKey: 'mornye',
       kThemeModeKey: ThemeMode.dark.name,
     });
-    await openSettings(tester, await SharedPreferences.getInstance());
-    expect(find.text('AMOLED Dark'), findsNothing);
+    final prefs = await SharedPreferences.getInstance();
+    await openSettings(tester, prefs);
+    final toggle = find.text('AMOLED Dark');
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    final switchItem = find
+        .ancestor(of: toggle, matching: find.byType(SettingsSwitchItem))
+        .first;
+    expect(tester.widget<SettingsSwitchItem>(switchItem).value, isFalse);
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(prefs.getBool(kUseAmoledKey), isTrue);
+    final local = MornyeTheme.fromContext(tester.element(toggle)).colorScheme;
+    expect(local.surface, Colors.black);
+    expect(local.surfaceContainerLow, const Color(0xff0d0d0f));
+    expect(local.surfaceContainerHigh, const Color(0xff141416));
   });
 
   testWidgets('full liquid glass can be saved on a low-end phone', (
